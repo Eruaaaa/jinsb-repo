@@ -239,7 +239,7 @@ function cornerGesture(side, recognizer, state) {
     const stamp = interruption;
     updateRecentApps();
     if (stamp !== interruption || drag || editor || ui.loadingRecents) return;
-    drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false };
+    drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false, started: Date.now() };
     if (ui.showZones) drag.fan.edge.setBackgroundColor_(ui.activeColor);
   }
   const d = drag;
@@ -255,7 +255,7 @@ function cornerGesture(side, recognizer, state) {
       else pullIndicator(d, diff[0]);
       return;
     }
-    d.initialDx = diff[0];
+    d.initial = diff;
     d.shown = true;
     ui.haptic.prepare();
     animate(0.15, 2, () => {
@@ -267,15 +267,22 @@ function cornerGesture(side, recognizer, state) {
   if (drag !== d) return;
   const p = recognizer.call("locationInView:", ui.window);
   if (drag !== d) return;
-  const index = Corner.hit(fan.f, p[0], p[1], fan.active);
+  if (!d.selection) {
+    d.selection = Corner.beginSelection(fan.f, p[0] - d.initial[0], p[1] - d.initial[1], d.started);
+  }
+  // A quick flick may deliver just the begin and end callbacks. Sample
+  // UIKit velocity only on release, keeping the live pan on its old budget.
+  const speed = state === 3 ? recognizer.call("velocityInView:", ui.window) : null;
+  if (drag !== d) return;
+  const index = Corner.select(d.selection, p[0], p[1], Date.now(), state === 3, speed);
   if (state !== 3) {
-    // Reuse the location required for selection, even when the pull reverses.
-    if (d.startX == null) d.startX = p[0] - d.initialDx;
-    pullIndicator(d, p[0] - d.startX);
+    pullIndicator(d, p[0] - d.selection.x);
     if (drag === d) highlight(fan, index);
     return;
   }
   const item = fan.items[index], stamp = interruption;
+  if (item && item.bundle !== frontApp && fan.active !== index) ui.haptic.impactOccurred();
+  if (drag !== d) return;
   hideFan(false);
   if (stamp === interruption && item && item.bundle !== frontApp) present(item, fan);
 }

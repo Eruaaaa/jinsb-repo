@@ -122,9 +122,10 @@ const Corner = (() => {
       const last = points[points.length - 1];
       const rise = (last[1] - anchor) * vertical + zh / 2;
       reverse = Math.max(reverse, rise / (Math.abs(last[0] - x) - inset) + 0.02);
-      return { low, step };
+      return { low, step, start, end };
     }
-    const { low, step } = ring(radius, count, span);
+    const inner = ring(radius, count, span), { low, step } = inner;
+    let outer = null;
     if (outerCount) {
       // Keep a straight pull within reach of recent apps when the centre
       // was raised or lowered to make space for a longer favourites arc.
@@ -133,7 +134,7 @@ const Corner = (() => {
       const halfChord = Math.min(count > 5 ? 33 : 44, (baseRadius + gap) * Math.sin(9.5 * rad));
       const pitch = distance < 100 ? 2 * Math.asin(halfChord / outerRadius) / rad
         : Math.min(19, 2 * Math.asin((count > 5 ? 33 : 44) / outerRadius) / rad);
-      ring(outerRadius, outerCount, pitch * (outerCount - 1), centre);
+      outer = ring(outerRadius, outerCount, pitch * (outerCount - 1), centre);
     }
     const tilt = (low + (count - 1) * step / 2) * rad;
     const label = [x + sign * radius * (count < 5 ? 0.36 : 0.39),
@@ -157,7 +158,7 @@ const Corner = (() => {
     const crossing = distance < 100 && count < 5
       ? Math.sqrt(Math.max((radius * 0.47) ** 2, radius ** 2 - (anchor - y) ** 2)) : null;
     return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, labelWidth,
-      low, step, reverse, corner, bottom, hitRadius, crossing, slope };
+      low, step, reverse, corner, bottom, hitRadius, crossing, slope, inner, outer };
   }
 
   // Position within the right trigger. The mark never receives touches.
@@ -193,7 +194,7 @@ const Corner = (() => {
     return Math.max(u, Math.abs(v)) > 30 ? -1 : 0;
   }
 
-  // Compare all visible icons together, with slight hysteresis at the midpoint.
+  // Direct taps in the preview and the scripted demo have no drag history.
   function hit(f, x, y, previous = -1) {
     if (inside(f, x, y)) return -1;
     const u = (x - f.x) * f.sign, v = (f.y - y) * f.vertical, d = Math.hypot(u, v);
@@ -210,6 +211,114 @@ const Corner = (() => {
       if (score < best && (straight || distance < f.hitRadius)) { result = i; best = score; }
     }
     return result;
+  }
+
+  // Each drag owns its short sample history. No timers or extra native views.
+  function beginSelection(f, x, y, time) {
+    return { f, x, y, active: -1, samples: [{ x, y, time }], peak: 0 };
+  }
+
+  // Only speed along the pull can extend a short flick. A sideways correction
+  // or reversal must not carry the finger on into a different application.
+  function flickStrength(s, x, y, time, travel, velocity) {
+    const history = s.samples;
+    const oldest = history[0];
+    const dt = time - oldest.time;
+    const along = (vx, vy) => {
+      const forward = (vx * (x - s.x) + vy * (y - s.y)) / travel;
+      return forward >= 0.8 * Math.hypot(vx, vy) ? forward : 0;
+    };
+    let speed = 0;
+    if (dt >= 8 && dt <= 120) {
+      speed = along(1000 * (x - oldest.x) / dt, 1000 * (y - oldest.y) / dt);
+    }
+    if (velocity) speed = Math.max(speed, along(velocity[0], velocity[1]));
+    if (s.peak - travel > 12) return 0;
+    return clamp((speed - 450) / 600, 0, 1);
+  }
+
+  // Boundaries bisect the angles between neighbours, including large gaps
+  // in sparse rings. Keep a small margin on the current side of a boundary.
+  function sector(f, outer, u, v, previous, straight) {
+    const arc = outer ? f.outer : f.inner;
+    const offset = outer ? f.count : 0, n = outer ? f.points.length - offset : f.count;
+    const radius = outer ? f.outerRadius : f.radius;
+    const angle = Math.atan2(v, u) * 180 / Math.PI;
+    const pad = Math.max(12, Math.atan2(f.hitRadius, radius) * 180 / Math.PI);
+    if (!straight && (angle < arc.start - pad || angle > arc.end + pad)) return -1;
+    if (n === 1) return offset;
+    const slot = (arc.end - angle) / arc.step;
+    const last = previous - offset;
+    if (last >= 0 && last < n && Math.abs(slot - last) <= 0.5 + 5 / (radius * arc.step * Math.PI / 180)) {
+      return previous;
+    }
+    return offset + clamp(Math.round(slot), 0, n - 1);
+  }
+
+  function choose(s, x, y, time, velocity, travel) {
+    const f = s.f, dx = x - s.x, dy = y - s.y;
+    // A level pull along the Home indicator can start beyond the radius
+    // of the inner ring. Compare it with the nearest drawable row.
+    const level = Math.abs(y - f.zone[1] - f.zone[3] / 2) <= 12;
+    const margin = f.size * 0.6 + 1;
+    const row = level && Math.abs(dy) <= 15 ? clamp(y, 56 + margin, f.zone[1] + f.zone[3] + f.bottom - 34 - margin) : y;
+    const u = (x - f.x) * f.sign, v = (f.y - row) * f.vertical;
+    const d = Math.hypot(u, v);
+    if (d > f.outerRadius + 51) return -1;
+    // Only real travel can enter recents. Coming back in has a separate
+    // threshold so a resting thumb cannot bounce between the two rings.
+    const split = s.active >= f.count ? 0.48 : 0.68;
+    const outer = f.outer && d >= f.radius + (f.outerRadius - f.radius) * split;
+    const straight = level && f.count < 5 &&
+      Math.abs(f.crossing == null ? d - f.radius : u - f.crossing) <= 18;
+
+    // Very low touches can start outside the inner circle and cross it
+    // twice. A point on an actual icon takes precedence over extrapolation.
+    const direct = sector(f, !!outer, u, v, s.active, !outer && straight);
+    const target = f.points[direct];
+    if (target && Math.hypot(x - target[0], y - target[1]) <= f.size * 0.2) return direct;
+
+    // When the arc has moved up to fit the bottom edge, measuring direction
+    // from its centre can miss a favourite by several slots. Project the
+    // actual stroke onto the inner ring, even within the normal snap range.
+    const fast = flickStrength(s, x, y, time, travel, velocity);
+    const nx = row === y ? dx / travel : f.sign, ny = row === y ? dy / travel : 0;
+    const along = nx * (x - f.x) + ny * (row - f.y);
+    const radicand = f.radius ** 2 - d ** 2 + along ** 2;
+    if (fast && radicand >= 0 && (d < f.radius || along < 0)) {
+      const remaining = Math.sqrt(radicand) - along;
+      const allowance = Math.min(140, (travel + remaining) * 0.45);
+      if (remaining > 43 + fast * (Math.max(43, allowance) - 43)) return -1;
+      const shift = remaining * Math.min(1, fast * 2);
+      return sector(f, false, u + nx * f.sign * shift,
+        v - ny * f.vertical * shift, s.active, level && f.count < 5);
+    }
+    if (u < 0 || d < f.radius - 43) return -1;
+    return direct;
+  }
+
+  function select(s, x, y, time, ending = false, velocity = null) {
+    const f = s.f, travel = Math.hypot(x - s.x, y - s.y);
+    const history = s.samples;
+    const cancel = inside(f, x, y) || (x - s.x) * f.sign < 2 ||
+      travel < clamp(f.radius * 0.22, 32, 48);
+    while (history.length > 1 && time - history[0].time > 80) history.shift();
+    let index = cancel ? -1 : choose(s, x, y, time, velocity, travel);
+    // Only lock a small wobble near the last deliberate highlight. Extra
+    // pointer moves during lift-off do not restart the 80 ms grace period.
+    const last = s.confirmed;
+    if (!cancel && last && index !== last.index && time - last.time <= 80 &&
+        Math.hypot(x - last.x, y - last.y) <= (ending ? 14 : 12) &&
+        (!f.points[index] || Math.hypot(f.points[index][0] - x, f.points[index][1] - y) > f.size * 0.42)) {
+      index = last.index;
+    } else {
+      s.confirmed = index < 0 ? null : { x, y, time, index };
+    }
+    s.peak = Math.max(s.peak, travel);
+    if (history.length >= 16) history.shift();
+    history.push({ x, y, time });
+    s.active = index;
+    return index;
   }
 
   function card(w, h, x, y, requested) {
@@ -280,6 +389,6 @@ const Corner = (() => {
     return { scale: 1 + 0.2 * amount / (amount + 74), offsetY: amount * 0.32 };
   }
 
-  return { apps, maxFavorites: 10, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight, resizeHandle,
+  return { apps, maxFavorites: 10, fan, indicator, pull, opacity, inside, intent, hit, beginSelection, select, card, resize, resizeHeight, resizeHandle,
     grip, pillAction, pillFeedback };
 })();
