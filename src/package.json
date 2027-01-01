@@ -1,7 +1,7 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
   "description": "向应用所在方向快滑，靠近内圈就能松手。慢拖可精确选择，继续拉远进入后台应用，滑回触发区取消。左右侧可分别开关，图标距离可调。",
@@ -50,7 +50,7 @@
     },
     {
       "kind": "note",
-      "title": "黑条长度随触发区高度变化。从右侧向左拉时黑条跟着移动，松手回弹。0 隐藏，100 为纯黑。"
+      "title": "黑色竖条带 1 像素白色描边，长度随触发区高度变化。竖条和描边一起调节不透明度，0 隐藏，100 完全不透明。"
     },
     {
       "kind": "switch", "key": "compact", "title": "使用贴底小触发区预设", "default": false

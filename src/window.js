@@ -93,6 +93,29 @@ function anyEdgeEnabled() {
   return !!(ui && ui.sides && (ui.sides.left || ui.sides.right));
 }
 
+// One display pixel inside the existing outline. Fade and stretch both
+// colours as a single mark so the white backing never tints the black core.
+function layoutIndicator(edge, rect, enabled) {
+  const pixel = 1 / Math.max(1, Number(device.scale) || 1);
+  const core = [pixel, pixel, rect[2] - 2 * pixel, rect[3] - 2 * pixel];
+  if (!ui.indicator) {
+    const rim = ui.indicator = add(edge, rect);
+    rim.setUserInteractionEnabled_(false);
+    rim.setBackgroundColor_(color("whiteColor"));
+    rounded(rim, rect[2] / 2);
+    rim.layer().call("setAllowsGroupOpacity:", true);
+    const fill = ui.indicatorFill = add(rim, core);
+    fill.setUserInteractionEnabled_(false);
+    fill.setBackgroundColor_(color("blackColor"));
+    rounded(fill, core[2] / 2);
+  } else {
+    pointFrame(ui.indicator, rect);
+    pointFrame(ui.indicatorFill, core);
+  }
+  alpha(ui.indicator, ui.indicatorOpacity);
+  ui.indicator.setHidden_(!enabled || !ui.indicatorOpacity);
+}
+
 // Keep the two pan targets mounted while the card and menu fade out.
 // Only the targets draw anything at rest. The rest of the window passes through.
 function layoutEdges() {
@@ -118,16 +141,7 @@ function layoutEdges() {
     edge.setHidden_(!enabled);
     edge.setBackgroundColor_(ui.idleColor);
     fan.edge = edge;
-    if (i === 1) {
-      const rect = Corner.indicator(fan.f);
-      if (!ui.indicator) {
-        ui.indicator = add(edge, rect);
-        ui.indicator.setUserInteractionEnabled_(false);
-        rounded(ui.indicator, 1.5);
-      } else pointFrame(ui.indicator, rect);
-      ui.indicator.setBackgroundColor_(ui.indicatorColor);
-      ui.indicator.setHidden_(!enabled);
-    }
+    if (i === 1) layoutIndicator(edge, Corner.indicator(fan.f), enabled);
   });
 }
 
@@ -174,7 +188,6 @@ function installFans() {
   arrangeMenus(anyEdgeEnabled() ? recentApps(ui.fixed, ui.recent || []) : []);
   ui.recentsDirty = false;
   ui.indicatorOpacity = Corner.opacity(pref("indicatorOpacity"));
-  ui.indicatorColor = shade(ui.indicatorOpacity);
   ui.showZones = !!pref("showZones");
   ui.idleColor = ui.showZones ? color("systemBlueColor").call("colorWithAlphaComponent:", 0.42)
                              : color("systemGrayColor").call("colorWithAlphaComponent:", 0.02);
@@ -357,5 +370,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.9.0 ready", W, H);
+  log("CornerFloat 0.9.1 ready", W, H);
 }
