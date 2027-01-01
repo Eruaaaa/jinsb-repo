@@ -13,6 +13,7 @@ function clearInterruptedFrame() {
   for (const f of ui.fans || []) {
     alpha(f.plate, 0);
     transform(f.plate, 0.55);
+    if (f.active >= 0) f.layers[f.active].call("setZPosition:", 0);
     for (const icon of f.icons) transform(icon, 1);
     f.text.setHidden_(true);
     f.active = -1;
@@ -22,8 +23,12 @@ function highlight(fan, next) {
   const previous = fan.active;
   if (previous === next) return;
   fan.active = next;
-  if (previous >= 0) transform(fan.icons[previous], 1);
+  if (previous >= 0) {
+    transform(fan.icons[previous], 1);
+    fan.layers[previous].call("setZPosition:", 0);
+  }
   if (next >= 0) {
+    fan.layers[next].call("setZPosition:", 1);
     transform(fan.icons[next], 1.19);
     ui.haptic.impactOccurred();
   }

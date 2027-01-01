@@ -39,10 +39,11 @@ function makeFan(f) {
   plate.setBackgroundColor_(color("clearColor"));
   alpha(plate, 0);
   transform(plate, 0.55);
-  const images = [];
+  const images = [], layers = [];
   const icons = Array.from({ length: Corner.maxFavorites + 5 }, () => {
     const tile = add(plate, [0, 0, size, size]);
     const layer = tile.layer();
+    layers.push(layer);
     layer.call("setShadowOpacity:", 0.28);
     layer.call("setShadowRadius:", 6);
     layer.call("setShadowOffset:", [0, 3]);
@@ -52,17 +53,18 @@ function makeFan(f) {
     rounded(image, size * 0.235);
     return tile;
   });
-  const text = label(plate, [0, 0, 92, 28], 14, "", "whiteColor");
+  const text = label(plate, [0, 0, f.labelWidth, 28], 14, "", "whiteColor");
   text.setBackgroundColor_(shade(0.64));
   rounded(text, 14);
   text.setHidden_(true);
-  return { f, plate, icons, images, text, items: [], active: -1, R };
+  return { f, plate, icons, images, layers, text, items: [], active: -1, R };
 }
 
 // As the trigger moves the fan can rotate, so update individual centres too.
 function placeFan(fan, f, items) {
   const R = fan.R, resizeTiles = fan.f.size !== f.size;
   const local = ([x, y]) => [R + x - f.x, R + y - f.y];
+  if (fan.f.labelWidth !== f.labelWidth) pointFrame(fan.text, [0, 0, f.labelWidth, 28]);
   fan.f = f;
   fan.plate.call("setCenter:", [f.x, f.y]);
   fan.icons.forEach((tile, i) => {
@@ -355,5 +357,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.8.1 ready", W, H);
+  log("CornerFloat 0.8.2 ready", W, H);
 }

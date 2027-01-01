@@ -1,10 +1,10 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "拖动小窗右下角的白色弧线缩放，按住弧线附近也能拖。左右侧手势可分别开关，图标距离可调。内圈最多固定 10 个应用，外圈显示后台应用。",
+  "description": "调近时图标保持原大小，扇形自动展开。内圈最多固定 10 个应用，外圈显示后台应用。左右侧手势可分别开关，拖动小窗右下角白色弧线缩放。",
   "only": "bar",
   "prefs": [
     {
@@ -31,7 +31,7 @@
     },
     {
       "kind": "note",
-      "title": "数值越小，手指拖得越短就能选到应用。100% 沿用原来的距离。两圈一起调整，空间不足时会自动限位。"
+      "title": "数值越小，手指拖得越短。调近时两圈图标都保持 100% 档的大小，弧线自动展开。图标较多时会限制最近距离，避免重叠。"
     },
     {
       "kind": "switch", "key": "showZones", "title": "显示底角触发区", "default": false

@@ -59,15 +59,29 @@ const Corner = (() => {
         room / (1 + (gapRatio + 0.6) * ratio), (room - minGap) / (1 + 0.6 * ratio)));
     }
     const distance = setting(settings.distance, 100, 60, 130);
-    if (distance < 100) {
-      // Leave room for the app name and keep at least 22 pt icons on a full arc.
-      const minimumRadius = Math.max(108, Math.ceil(22 / ratio));
-      radius = Math.min(radius, Math.max(minimumRadius, radius * distance / 100));
-    }
-    const size = Math.floor(radius * ratio);
+    // The distance slider moves targets, keeping the original icon size and
+    // chord (centre-to-centre spacing) for this screen and number of apps.
+    const baseRadius = radius, size = Math.floor(baseRadius * ratio);
     const margin = size * 0.6 + 1, anchor = top + zh / 2;
     const gap = Math.max(minGap, Math.round(size * gapRatio));
-    if (distance > 100) {
+    if (distance < 100) {
+      // One to five favourites share the same arc, including its midpoint.
+      // A full row can only wrap so far before the end icons hit the edge.
+      const steps = Math.max(4, count - 1);
+      if (count <= 5) {
+        // At the top and bottom the original arc can be clipped to 68°.
+        // Start from its actual span so moving below 100% is continuous.
+        const room = Math.min(height - 34 - anchor, anchor - 56);
+        const low = Math.asin(clamp((margin - room) / baseRadius, -1, 1)) / rad;
+        span = Math.min(span, 76 - Math.min(8, low));
+      }
+      const halfChord = baseRadius * Math.sin(span * rad / (2 * steps));
+      const minimum = Math.max(108, halfChord / Math.sin(70 * rad / steps));
+      const closest = Math.min(baseRadius, Math.max(baseRadius * 0.6, minimum));
+      radius = baseRadius - (baseRadius - closest) * (100 - distance) / 40;
+      span = 2 * steps * Math.asin(halfChord / radius) / rad;
+      edgeAngle = (count > 5 ? 74 : 76) - span;
+    } else if (distance > 100) {
       // Keep normal icon sizes and reserve the outer ring even with no recents.
       // Leave 10 pt for shadow inside the 360 pt menu plate.
       const room = Math.min(width - zw + inset, height / 2 - 56, 350);
@@ -76,11 +90,14 @@ const Corner = (() => {
     const offset = margin - radius * Math.sin(edgeAngle * rad);
     const y = clamp(anchor, 56 + offset, height - 34 - offset);
     const vertical = anchor >= height / 2 ? 1 : -1;
+    let slope = 0.08;
     if (distance < 100) {
       // A shorter arc still has to accept a diagonal pull from the
       // innermost corner of the trigger to its steepest icon.
       const rise = radius + Math.abs(anchor - y) + zh / 2;
-      inset = Math.min(inset, radius * Math.sin(14 * rad) - 0.08 * rise - 1);
+      const reach = radius * Math.sin(14 * rad) - 1;
+      slope = clamp((reach - inset) / rise, 0.055, slope);
+      inset = Math.min(inset, reach - slope * rise);
     }
     const x = left ? zw - inset : width - zw + inset;
     const room = vertical > 0 ? height - 34 - y : y - 56;
@@ -111,25 +128,36 @@ const Corner = (() => {
     if (outerCount) {
       // Keep a straight pull within reach of recent apps when the centre
       // was raised or lowered to make space for a longer favourites arc.
-      const centre = count > 5 ? Math.asin(clamp((y - anchor) * vertical / outerRadius, -1, 1)) / rad : 0;
-      const pitch = Math.min(19, 2 * Math.asin((count > 5 ? 33 : 44) / outerRadius) / rad);
+      const centre = count > 5 || distance < 100
+        ? Math.asin(clamp((y - anchor) * vertical / outerRadius, -1, 1)) / rad : 0;
+      const halfChord = Math.min(count > 5 ? 33 : 44, (baseRadius + gap) * Math.sin(9.5 * rad));
+      const pitch = distance < 100 ? 2 * Math.asin(halfChord / outerRadius) / rad
+        : Math.min(19, 2 * Math.asin((count > 5 ? 33 : 44) / outerRadius) / rad);
       ring(outerRadius, outerCount, pitch * (outerCount - 1), centre);
     }
     const tilt = (low + (count - 1) * step / 2) * rad;
     const label = [x + sign * radius * (count < 5 ? 0.36 : 0.39),
       clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
+    let labelWidth = 92;
     if (distance < 100) {
-      // Fit the 92 × 28 label inside the inner arc, with 2 pt at the screen edge.
+      // Keep the name inside the inner arc, clear of the enlarged selection.
       const clearance = offset => Math.sqrt(Math.max(0, radius ** 2 - (offset + margin) ** 2)) - margin;
-      const roomX = clearance(Math.abs(label[1] - y) + 14) - 46;
-      const along = Math.max(48 - (zw - inset), Math.min(roomX, Math.abs(label[0] - x)));
+      labelWidth = Math.min(92, Math.floor(zw - inset + clearance(14) - 2));
+      const half = labelWidth / 2;
+      const roomX = clearance(Math.abs(label[1] - y) + 14) - half;
+      const along = Math.max(half + 2 - (zw - inset), Math.min(roomX, Math.abs(label[0] - x)));
       label[0] = x + sign * along;
-      const roomY = Math.max(0, clearance(along + 46) - 14);
+      const roomY = Math.max(0, clearance(along + half) - 14);
       label[1] = clamp(label[1], y - roomY, y + roomY);
     }
     // A very low start can run just below the last icon's safe-area margin.
     const hitRadius = Math.max(46, anchor - (height - 34 - margin) + 1);
-    return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, low, step, reverse, corner, bottom, hitRadius };
+    // Project the inner ring onto a level drag from the trigger. A low
+    // start can be below the entire arc after it has opened up.
+    const crossing = distance < 100 && count < 5
+      ? Math.sqrt(Math.max((radius * 0.47) ** 2, radius ** 2 - (anchor - y) ** 2)) : null;
+    return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, labelWidth,
+      low, step, reverse, corner, bottom, hitRadius, crossing, slope };
   }
 
   // Position within the right trigger. The mark never receives touches.
@@ -161,7 +189,7 @@ const Corner = (() => {
     const u = dx * f.sign, v = -dy * f.vertical;
     if (u < -9) return -1;
     if (u * u + v * v < 12 * 12) return 0;
-    if (u >= 2 && u >= 0.08 * Math.abs(v) && v >= -Math.max(8, u * f.reverse)) return 1;
+    if (u >= 2 && u >= f.slope * Math.abs(v) && v >= -Math.max(8, u * f.reverse)) return 1;
     return Math.max(u, Math.abs(v)) > 30 ? -1 : 0;
   }
 
@@ -172,7 +200,7 @@ const Corner = (() => {
     if (u < 0 || d < f.radius - 43 || d > f.outerRadius + 51) return -1;
     // A horizontal pull can cross a large angular gap between two favourites.
     // Only assist near the middle of the trigger and right on the inner arc.
-    const straight = f.count < 5 && Math.abs(d - f.radius) <= 18 &&
+    const straight = f.count < 5 && Math.abs(f.crossing == null ? d - f.radius : u - f.crossing) <= 18 &&
       Math.abs(y - f.zone[1] - f.zone[3] / 2) <= 12;
     let result = -1, best = 1e6;
     const count = straight ? f.count : f.points.length;
