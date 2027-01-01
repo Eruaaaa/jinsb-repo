@@ -172,32 +172,18 @@ function layoutResizeTargets() {
   });
 }
 
-// MaterialKit observes the luminance below the pill in the compositor.
-// No screen capture or JavaScript sampling is needed during a gesture.
+// Render the mark ourselves. A system pill can initialize successfully
+// without drawing anything when placed outside its usual container.
 function makeGrip(parent, frame) {
-  let grip = null;
-  try {
-    const kind = cls("MTLumaDodgePillView");
-    if (kind) {
-      const object = kind.alloc();
-      if (has(object, "initWithFrame:settings:")) {
-        const config = cls("MTLumaDodgePillSettings");
-        const settings = has(config, "sharedInstance") && config.sharedInstance();
-        if (settings) grip = object.call("initWithFrame:settings:", frame, settings);
-      } else if (has(object, "initWithFrame:")) {
-        grip = object.call("initWithFrame:", frame);
-      }
-    }
-  } catch (e) {
-    log("CornerFloat adaptive pill unavailable", String(e));
-  }
-  if (grip) parent.addSubview_(grip);
-  else {
-    grip = add(parent, frame);
-    grip.setBackgroundColor_(color("labelColor"));
-    rounded(grip, frame[3] / 2);
-  }
+  const grip = add(parent, frame);
   grip.setUserInteractionEnabled_(false);
+  grip.setBackgroundColor_(color("whiteColor"));
+  grip.setClipsToBounds_(false);
+  const layer = grip.layer();
+  layer.call("setCornerRadius:", frame[3] / 2);
+  layer.call("setShadowOpacity:", 0.48);
+  layer.call("setShadowRadius:", 2);
+  layer.call("setShadowOffset:", [0, 1]);
   return grip;
 }
 
@@ -218,6 +204,11 @@ function layoutGrip() {
     pointFrame(ui.pillTarget, hit);
     pointFrame(ui.grip, local);
   }
+  // Restore the visible line separately from the transparent pan target.
+  ui.grip.setHidden_(false);
+  alpha(ui.grip, 1);
+  ui.pillTarget.setHidden_(false);
+  ui.window.call("bringSubviewToFront:", ui.pillTarget);
   ui.gripOrigin = bar;
 }
 
@@ -313,5 +304,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.7.0 ready", W, H);
+  log("CornerFloat 0.7.1 ready", W, H);
 }

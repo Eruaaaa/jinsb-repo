@@ -107,8 +107,10 @@ function present(item, fan) {
     alpha(ui.backdrop, 1);
     positionCard();
     alpha(ui.card, 1);
-    alpha(ui.pillTarget, 1);
   });
+  // Keep the external control independent of the card's opening animation.
+  if (id !== generation || !open) return;
+  alpha(ui.pillTarget, 1);
   after(0.025, () => {
     if (id === generation && open) beginHosting();
   });

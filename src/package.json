@@ -1,7 +1,7 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
   "description": "内圈最多固定 10 个应用，长按触发区后可拖动已选图标排序。外圈显示后台应用。下滑窗外横条切全屏，上滑关闭。",
