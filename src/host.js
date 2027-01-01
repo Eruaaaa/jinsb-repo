@@ -137,7 +137,7 @@ function host(app, scene) {
 // The view is black until the app has drawn its first frame. contentState 2 = ready.
 const SETTLE = 0.08, GIVE_UP = 1.5;
 function reveal(h, waited) {
-  if (h !== hosted) return;
+  if (h !== hosted || !open || closing) return;
   if (waited < GIVE_UP && h.scene.contentState() !== 2) { after(0.03, () => reveal(h, waited + 0.03)); return; }
   ui.spinner.stopAnimating();
   animate(0.15, 2, () => h.view.call("setAlpha:", 1));
@@ -147,7 +147,12 @@ function takeKeyboard() {
   hosted.keyboard = lockKeyboard(hosted.scene);
   fitKeyboard();
   const id = openId;
-  after(1, () => { if (id === openId) fitKeyboard(); });      // the focus moves a little later
+  function checkFocus() {
+    if (id !== openId || !open || !hosted) return;
+    if (pill) { pill.checkFocus = checkFocus; return; }
+    fitKeyboard();
+  }
+  after(1, checkFocus);
 }
 function say(text) { ui.message.setText_(text); ui.message.setHidden_(false); ui.symbol.setHidden_(false); ui.spinner.stopAnimating(); }
 // An app that is not running has no scene, or an old one without a process: start it and look for up to 6 seconds.

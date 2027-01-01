@@ -32,27 +32,39 @@ function label(parent, frame, size, value, ink = "labelColor") {
 
 function makeFan(f, items) {
   const R = f.radius + 44, d = 2 * R, size = f.size;
-  // The circle is centered on the starting corner, so one transform expands
-  // all five icons along their rays. Only the two hot areas accept a touch.
   const plate = add(ui.window, [f.x - R, f.y - R, d, d]);
   plate.setUserInteractionEnabled_(false);
-  plate.setBackgroundColor_(shade(0.43));
-  rounded(plate, R);
+  plate.setBackgroundColor_(color("clearColor"));
   alpha(plate, 0);
   transform(plate, 0.55);
-  const icons = f.points.map(([x, y], i) => {
-    const frame = [R + x - f.x - size / 2, R + y - f.y - size / 2, size, size];
-    const tile = add(plate, frame);
-    tile.setBackgroundColor_(color("secondarySystemBackgroundColor"));
-    rounded(tile, size * 0.235);
+  const icons = items.map(item => {
+    const tile = add(plate, [0, 0, size, size]);
+    const layer = tile.layer();
+    layer.call("setShadowOpacity:", 0.28);
+    layer.call("setShadowRadius:", 6);
+    layer.call("setShadowOffset:", [0, 3]);
     const image = add(tile, [0, 0, size, size], "UIImageView");
-    image.setImage_(items[i].image || cls("UIImage").call("systemImageNamed:", "app"));
+    image.setImage_(item.image || cls("UIImage").call("systemImageNamed:", "app"));
+    rounded(image, size * 0.235);
     return tile;
   });
-  const offset = f.radius * 0.39;
-  const text = label(plate, [R + f.sign * offset - 49, R - f.vertical * offset - 15, 98, 30], 15, "", "whiteColor");
+  const text = label(plate, [0, 0, 92, 28], 14, "", "whiteColor");
+  text.setBackgroundColor_(shade(0.64));
+  rounded(text, 14);
+  text.setHidden_(true);
   return { f, plate, icons, text, items, active: -1 };
 }
+
+// As the trigger moves the fan can rotate, so update individual centres too.
+function placeFan(fan, f) {
+  const R = f.radius + 44;
+  const local = ([x, y]) => [R + x - f.x, R + y - f.y];
+  fan.f = f;
+  fan.plate.call("setCenter:", [f.x, f.y]);
+  fan.icons.forEach((tile, i) => tile.call("setCenter:", local(f.points[i])));
+  fan.text.call("setCenter:", local(f.label));
+}
+
 // Keep the two pan targets mounted while the card and menu fade out.
 // Only the targets draw anything at rest. The rest of the window passes through.
 function layoutEdges() {
@@ -68,6 +80,15 @@ function layoutEdges() {
     edge.setUserInteractionEnabled_(true);
     edge.setBackgroundColor_(ui.idleColor);
     fan.edge = edge;
+    if (i === 1) {
+      const rect = Corner.indicator(fan.f);
+      if (!ui.indicator) {
+        ui.indicator = add(edge, rect);
+        ui.indicator.setUserInteractionEnabled_(false);
+        rounded(ui.indicator, 1.5);
+      } else pointFrame(ui.indicator, rect);
+      ui.indicator.setBackgroundColor_(ui.indicatorColor);
+    }
   });
 }
 
@@ -78,17 +99,13 @@ function installFans() {
   const compact = !!pref("compact");
   const settings = { bottom: pref("zoneBottom"), width: pref("zoneWidth"), height: pref("zoneHeight") };
   const layouts = [true, false].map(left => Corner.fan(W, H, left, items.length, compact, settings));
-  // A slider may send many updates. Moving the whole menu retains its icons.
-  if (reuse && layouts[0].vertical === ui.fans[0].f.vertical) {
-    ui.fans.forEach((fan, i) => {
-      fan.f = layouts[i];
-      fan.plate.call("setCenter:", [fan.f.x, fan.f.y]);
-    });
-  } else {
+  if (!reuse) {
     if (ui.fans) for (const fan of ui.fans) fan.plate.removeFromSuperview();
     ui.fans = layouts.map(f => makeFan(f, items));
     ui.appSetting = appSetting;
   }
+  ui.fans.forEach((fan, i) => placeFan(fan, layouts[i]));
+  ui.indicatorColor = shade(Corner.opacity(pref("indicatorOpacity")));
   ui.showZones = !!pref("showZones");
   ui.idleColor = ui.showZones ? color("systemBlueColor").call("colorWithAlphaComponent:", 0.42)
                              : color("systemGrayColor").call("colorWithAlphaComponent:", 0.02);
@@ -96,9 +113,38 @@ function installFans() {
   layoutEdges();
 }
 
+// MaterialKit observes the luminance below the pill in the compositor.
+// No screen capture or JavaScript sampling is needed during a gesture.
+function makeGrip(card, frame) {
+  let grip = null;
+  try {
+    const kind = cls("MTLumaDodgePillView");
+    if (kind) {
+      const object = kind.alloc();
+      if (has(object, "initWithFrame:settings:")) {
+        const config = cls("MTLumaDodgePillSettings");
+        const settings = has(config, "sharedInstance") && config.sharedInstance();
+        if (settings) grip = object.call("initWithFrame:settings:", frame, settings);
+      } else if (has(object, "initWithFrame:")) {
+        grip = object.call("initWithFrame:", frame);
+      }
+    }
+  } catch (e) {
+    log("CornerFloat adaptive pill unavailable", String(e));
+  }
+  if (grip) card.addSubview_(grip);
+  else {
+    grip = add(card, frame);
+    grip.setBackgroundColor_(color("labelColor"));
+    rounded(grip, frame[3] / 2);
+  }
+  grip.setUserInteractionEnabled_(false);
+  return grip;
+}
+
 function makeCard() {
   box = Corner.card(W, H);
-  const { x, y, width, height, body, hitHeight, hitWidth, gripWidth, gripHeight, gripInset } = box;
+  const { x, y, width, height, body, hitHeight, hitWidth, hitOutside, gripWidth, gripHeight, gripInset } = box;
   const card = ui.card = add(ui.window, [x, y, width, height]);
   card.setBackgroundColor_(color("systemBackgroundColor"));
   rounded(card, 23);
@@ -117,22 +163,15 @@ function makeCard() {
   ui.message.setNumberOfLines_(0);
   ui.message.setHidden_(true);
 
-  // Overlay the bottom centre of the app. The hosted view is mounted later
-  // inside content, so the gesture stays above it without adding a footer.
-  const handle = add(card, [(width - hitWidth) / 2, height - hitHeight, hitWidth, hitHeight]);
+  ui.grip = makeGrip(card, [(width - gripWidth) / 2, height - gripInset - gripHeight, gripWidth, gripHeight]);
+  // The 44 pt pan target straddles the bottom edge. Keep it still while the
+  // card scales. Only its top 30 pt overlap the third-party app.
+  const handle = ui.pillTarget = add(ui.window, [x + (width - hitWidth) / 2,
+    y + height + hitOutside - hitHeight, hitWidth, hitHeight]);
+  handle.setHidden_(true);
   handle.setBackgroundColor_(color("clearColor"));
   handle.setIsAccessibilityElement_(true);
   handle.setAccessibilityLabel_("小窗控制，上滑关闭，下滑全屏");
-  const gx = (hitWidth - gripWidth) / 2, gy = hitHeight - gripInset - gripHeight;
-  // A half-point contrasting edge keeps the pill legible over dark and light apps.
-  const rim = add(handle, [gx - 0.5, gy - 0.5, gripWidth + 1, gripHeight + 1]);
-  rim.setUserInteractionEnabled_(false);
-  rim.setBackgroundColor_(color("systemBackgroundColor").call("colorWithAlphaComponent:", 0.62));
-  rounded(rim, (gripHeight + 1) / 2);
-  const grip = add(handle, [gx, gy, gripWidth, gripHeight]);
-  grip.setUserInteractionEnabled_(false);
-  grip.setBackgroundColor_(color("labelColor"));
-  rounded(grip, gripHeight / 2);
   gesture(handle, pan, "pill");
 }
 
@@ -186,5 +225,5 @@ function build() {
   makeCard();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.3.0 ready", W, H);
+  log("CornerFloat 0.4.0 ready", W, H);
 }

@@ -30,46 +30,60 @@ const Corner = (() => {
     const radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
     const size = Math.min(44, Math.floor(radius * 0.241));
 
-    // Keep a diagonal path to the two outermost icons even when starting
-    // from the far corners of a wide or tall trigger.
-    const reach = radius * Math.sin(14 * Math.PI / 180);
-    const inset = (span, cross) => Math.min(Math.floor(span / 4), Math.floor(reach - 0.08 * (radius + cross) - 1));
-    const origin = side + zw - inset(zw, zh);
-    const x = left ? origin : width - origin;
-    const dy = inset(zh, zw);
-    // Flip only when a highlighted icon would enter the status area.
-    const vertical = top + dy >= 56 + radius + size * 0.6 ? 1 : -1;
-    const lowest = height - 34 - size * 0.6 + reach;
-    const y = vertical > 0 ? Math.min(top + dy, Math.floor(lowest)) : top + zh - dy;
+    // The fan turns toward the middle as the handle rises. Keep the active
+    // icon and its shadow clear of both the status area and the Home indicator.
+    const rad = Math.PI / 180;
+    const reach = radius * Math.sin(14 * rad);
+    const inset = Math.min(Math.floor(zw / 4), Math.floor(reach - 0.08 * (radius + zh) - 1));
+    const x = left ? side + zw - inset : width - side - zw + inset;
+    const margin = size * 0.6 + 1, anchor = top + zh / 2;
+    const y = clamp(anchor, 56 + margin - radius * Math.sin(8 * rad),
+                            height - 34 - margin + radius * Math.sin(8 * rad));
+    const vertical = anchor >= height / 2 ? 1 : -1;
+    const room = vertical > 0 ? height - 34 - y : y - 56;
+    const limit = Math.asin(clamp((margin - room) / radius, -1, 1)) / rad;
+    const low = Math.max(limit, -9.5 * (count - 1));
+    const step = count > 1 ? Math.min(19, (76 - low) / (count - 1)) : 0;
     const points = [];
-    const step = count === 1 ? 0 : Math.min(24, 62 / (count - 1));
     for (let i = 0; i < count; i++) {
-      const theta = (45 + ((count - 1) / 2 - i) * step) * Math.PI / 180;
-      points.push([x + sign * radius * Math.cos(theta), y - vertical * radius * Math.sin(theta)]);
+      const angle = (low + (count - 1 - i) * step) * rad;
+      points.push([x + sign * radius * Math.cos(angle), y - vertical * radius * Math.sin(angle)]);
     }
-    return { sign, vertical, x, y, radius, points, size, zone };
+    const tilt = (low + (count - 1) * step / 2) * rad;
+    const label = [x + sign * radius * 0.39, clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
+    // The farthest start in a tall zone has the steepest path back to the last icon.
+    const last = points[count - 1];
+    const reverse = Math.max(0.30, ((last[1] - anchor) * vertical + zh / 2) / (Math.abs(last[0] - x) - inset) + 0.02);
+    return { sign, vertical, x, y, radius, points, size, zone, label, low, step, reverse };
   }
+
+  // Position within the right trigger. The mark never receives touches.
+  function indicator(f) {
+    const [, , w, h] = f.zone, length = Math.min(24, h - 6);
+    return [w - 6, (h - length) / 2, 3, length];
+  }
+  const opacity = value => setting(value, 40, 0, 100) / 100;
 
   function inside(f, x, y) {
     const [a, b, w, h] = f.zone;
     return x >= a && x <= a + w && y >= b && y <= b + h;
   }
 
-  // Require motion both inward and toward the fan. A near-vertical Home swipe
-  // or a horizontal Back swipe should never open a window.
+  // Horizontal pulls work on either edge. Allow a little vertical drift
+  // toward the nearer edge, and more when the arc spans both directions.
   function intent(f, dx, dy) {
     const u = dx * f.sign, v = -dy * f.vertical;
-    if (u < -9 || v < -9) return -1;
+    if (u < -9) return -1;
     if (u * u + v * v < 12 * 12) return 0;
-    if (u >= 2 && v >= 2 && Math.min(u, v) >= 0.08 * Math.max(u, v)) return 1;
-    return Math.max(u, v) > 36 ? -1 : 0;
+    if (u >= 2 && u >= 0.08 * Math.abs(v) && v >= -Math.max(8, u * f.reverse)) return 1;
+    return Math.max(u, Math.abs(v)) > 30 ? -1 : 0;
   }
 
   // A one-ring menu. Keep a small band of hysteresis between adjacent targets.
   function hit(f, x, y, previous = -1) {
     if (inside(f, x, y)) return -1;
     const u = (x - f.x) * f.sign, v = (f.y - y) * f.vertical, d = Math.hypot(u, v);
-    if (u < 0 || v < 0 || d < f.radius - 43 || d > f.radius + 51) return -1;
+    if (u < 0 || d < f.radius - 43 || d > f.radius + 51) return -1;
     let result = -1, best = 1e6;
     for (let i = 0; i < f.points.length; i++) {
       const p = f.points[i], distance = Math.hypot(p[0] - x, p[1] - y);
@@ -85,9 +99,9 @@ const Corner = (() => {
     const cx = x == null ? (w - width) / 2 : x;
     const cy = y == null ? (h - body) / 2 : y;
     const gripWidth = Math.round(clamp(width * 0.36, 82, 116));
-    const hitWidth = gripWidth + 28;
+    const hitWidth = gripWidth + 64;
     return { x: clamp(cx, 8, w - width - 8), y: clamp(cy, 52, h - height - 36),
-      width, height, body, scale, gripWidth, gripHeight: 5, gripInset: 8, hitWidth, hitHeight: 22 };
+      width, height, body, scale, gripWidth, gripHeight: 5, gripInset: 8, hitWidth, hitHeight: 44, hitOutside: 14 };
   }
 
   function pillAction(dx, dy, velocityY = 0) {
@@ -98,11 +112,13 @@ const Corner = (() => {
   }
 
   function pillFeedback(dy) {
-    const amount = Math.min(Math.abs(dy), 150);
-    const k = amount / (amount + 74);
-    return dy < 0 ? { scale: 1 - k * 0.18, offsetY: -amount * 0.6 }
-                  : { scale: 1 + k * 0.2, offsetY: amount * 0.32 };
+    if (dy < 0) {
+      const distance = -dy;
+      return { scale: 1 - 0.88 * distance / (distance + 245), offsetY: 0 };
+    }
+    const amount = Math.min(dy, 150);
+    return { scale: 1 + 0.2 * amount / (amount + 74), offsetY: amount * 0.32 };
   }
 
-  return { apps, fan, inside, intent, hit, card, pillAction, pillFeedback };
+  return { apps, fan, indicator, opacity, inside, intent, hit, card, pillAction, pillFeedback };
 })();
