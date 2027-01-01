@@ -1,10 +1,10 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "竖屏下从左右底角斜滑选应用。底部横条上滑关闭、下滑全屏，点窗外也可关闭。已放宽两侧底角的触发范围。",
+  "description": "竖屏从左右底角斜滑选应用。底部横条上滑关闭、下滑全屏。切换前台应用后重新检查触发区，支持显示手势反馈。",
   "only": "bar",
   "prefs": [
     {
@@ -21,6 +21,13 @@
     {
       "kind": "note",
       "title": "默认使用加大的触发区。如果影响底部按钮，打开此选项可将热区收窄为贴底的横带。"
+    },
+    {
+      "kind": "switch", "key": "showZones", "title": "显示底角触发区", "default": false
+    },
+    {
+      "kind": "note",
+      "title": "蓝色标出起手范围，识别到拖动时变绿。测试后可关闭。更新插件后请重新注入。"
     }
   ]
 }

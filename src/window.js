@@ -54,12 +54,34 @@ function makeFan(left, items, compact) {
   const text = label(plate, [R + f.sign * offset - 49, R - offset - 15, 98, 30], 15, "", "whiteColor");
   return { f, plate, icons, text, items, active: -1 };
 }
+// Keep the two pan targets mounted while the card and menu fade out.
+// Only the targets draw anything at rest. The rest of the window passes through.
+function layoutEdges() {
+  ui.fans.forEach((fan, i) => {
+    let edge = ui.edges[i];
+    if (!edge) {
+      edge = make("UIView").call("initWithFrame:", fan.f.zone);
+      ui.window.call("insertSubview:belowSubview:", edge, ui.backdrop);
+      ui.edges.push(edge);
+      rounded(edge, 13);
+      gesture(edge, pan, i ? "right" : "left");
+    } else pointFrame(edge, fan.f.zone);
+    edge.setUserInteractionEnabled_(true);
+    edge.setBackgroundColor_(ui.idleColor);
+    fan.edge = edge;
+  });
+}
+
 function installFans() {
   const items = applicationList();
   if (ui.fans) for (const fan of ui.fans) fan.plate.removeFromSuperview();
   const compact = !!pref("compact");
   ui.fans = [makeFan(true, items, compact), makeFan(false, items, compact)];
-  ui.fans.forEach((fan, i) => pointFrame(ui.edges[i], fan.f.zone));
+  ui.showZones = !!pref("showZones");
+  ui.idleColor = ui.showZones ? color("systemBlueColor").call("colorWithAlphaComponent:", 0.42)
+                             : color("systemGrayColor").call("colorWithAlphaComponent:", 0.02);
+  ui.activeColor = ui.showZones ? color("systemGreenColor").call("colorWithAlphaComponent:", 0.76) : null;
+  layoutEdges();
 }
 
 function makeCard() {
@@ -96,10 +118,35 @@ function makeCard() {
   gesture(handle, pan, "pill");
 }
 
+// Stay on the phone's own display, even when an external screen is active.
+function phoneScene() {
+  const manager = cls("UIApplication").sharedApplication().windowSceneManager();
+  const phone = manager.embeddedDisplayWindowScene();
+  if (has(manager, "activeDisplayWindowScene")) {
+    const active = manager.activeDisplayWindowScene();
+    if (has(active, "screen") && has(active, "activationState") && active.activationState() !== -1) {
+      const display = active.screen();
+      if (display && display.isEqual_(cls("UIScreen").mainScreen())) return active;
+    }
+  }
+  return phone && phone.activationState() !== -1 ? phone : null;
+}
+
+function restoreWindow() {
+  if (open || closing || drag) return true;
+  const win = ui.window, current = win.windowScene(), scene = phoneScene();
+  if (!scene) return false;
+  if (!current || !current.isEqual_(scene)) win.setWindowScene_(scene);
+  ui.scene = scene;
+  pointFrame(win, [0, 0, W, H]);
+  win.call("setWindowLevel:", 1999);
+  layoutEdges();
+  return true;
+}
+
 function build() {
   if (ui || !on) return;
-  const app = cls("UIApplication").sharedApplication();
-  const scene = app.windowSceneManager().embeddedDisplayWindowScene();
+  const scene = phoneScene();
   if (!scene) return after(1, build);
   const screen = scene.screen().bounds();
   W = Math.min(screen[2], screen[3]);
@@ -114,12 +161,6 @@ function build() {
   win.call("setWindowLevel:", 1999);
   ui.haptic = make("UIImpactFeedbackGenerator").call("initWithStyle:", 0);
   ui.edges = [];
-  for (const left of [true, false]) {
-    const edge = add(win, [0, 0, 0, 0]);
-    ui.edges.push(edge);
-    edge.setBackgroundColor_(color("clearColor"));
-    gesture(edge, pan, left ? "left" : "right");
-  }
   ui.backdrop = add(win, [0, 0, W, H]);
   ui.backdrop.setBackgroundColor_(shade(0.31));
   alpha(ui.backdrop, 0);
@@ -127,5 +168,5 @@ function build() {
   makeCard();
   installFans();
   syncVisibility();
-  log("CornerFloat ready", W, H);
+  log("CornerFloat 0.2.1 ready", W, H);
 }

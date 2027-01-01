@@ -30,8 +30,10 @@ function highlight(fan, next) {
 function hideFan(immediate) {
   const d = drag;
   drag = null;
-  if (!d || !d.shown) return;
+  if (!d) return;
   const f = d.fan;
+  if (ui.showZones) f.edge.setBackgroundColor_(ui.idleColor);
+  if (!d.shown) return;
   const finish = () => {
     alpha(f.plate, 0);
     transform(f.plate, 0.55);
@@ -123,6 +125,7 @@ function cornerGesture(side, recognizer, state) {
   if (open || closing || !on || landscape || isLocked) return;
   if (state === 1 && !drag) {
     drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false, rejected: false };
+    if (ui.showZones) drag.fan.edge.setBackgroundColor_(ui.activeColor);
   }
   const d = drag;
   if (!d || d.side !== side) return;
@@ -198,27 +201,44 @@ hook(TARGET, ACTION, (self, orig, g) => {
   }
 });
 
-function syncVisibility() {
+function syncVisibility(restore = false) {
   if (!ui) return;
-  isLocked = locked();
+  isLocked = !!locked();
   landscape = cls("UIApplication").sharedApplication().activeInterfaceOrientation() >= 3;
-  updateVisibility();
+  return updateVisibility(restore);
 }
-function updateVisibility() {
+function updateVisibility(restore = false) {
   if (!ui) return;
-  const hide = !on || landscape || isLocked;
-  if (hide) dismiss(true);
-  ui.window.setHidden_(hide);
+  let ready = true;
+  if (!on || landscape || isLocked) dismiss(true);
+  else if (restore) ready = restoreWindow();
+  // Another lock or disable may have arrived during the window calls.
+  ui.window.setHidden_(!on || landscape || isLocked);
+  return ready;
+}
+// A foreground notification can precede the end of the display transition.
+// Allow one retry if the display is still between scenes.
+let displayChange = 0;
+function restoreAfterTransition() {
+  const revision = ++displayChange;
+  if (!ui || !on) return;
+  function check(retry) {
+    if (revision !== displayChange || !on) return;
+    if (syncVisibility(true) === false && retry) after(0.5, () => check(false));
+  }
+  after(0.4, () => check(true));
 }
 hook("SBLockStateAggregator", "_updateLockState", (self, orig) => {
   orig();
-  isLocked = self.lockState() !== 0;
+  isLocked = !!locked();
   updateVisibility();
+  if (!isLocked) restoreAfterTransition();
 });
 hook("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
   orig();
   landscape = to >= 3;
   updateVisibility();
+  if (!landscape) restoreAfterTransition();
 });
 hook("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coordinator, context) => {
   orig();
@@ -232,7 +252,8 @@ hook("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   const next = has(display, "bundleIdentifier") ? display.bundleIdentifier() : null;
   const changed = next !== frontApp;
   frontApp = next;
-  if (changed || !next) dismiss(true);
+  if (changed) dismiss(true);
+  restoreAfterTransition();
 });
 hook("SBControlCenterController", "_willPresent", (self, orig) => { dismiss(true); orig(); });
 hook("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { dismiss(true); orig(); });
@@ -243,8 +264,9 @@ hook("SBApplication", "_didExitWithContext:", (self, orig) => {
 function refresh() {
   if (!ui) return build();
   dismiss(true);
+  displayChange++;
   if (on) installFans();
-  syncVisibility();
+  if (syncVisibility(true) === false) restoreAfterTransition();
 }
 onPrefs(refresh);
 onSwitch(value => { on = !!value; refresh(); });
