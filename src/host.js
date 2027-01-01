@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from PullOver Pro 1.1.2 by Jond_ie, original by c1d3r (Will Smillie).
-// Changes (2027-01-01): movable, centered card geometry, focus cleanup,
+// Changes (2027-01-01): centered content, bottom pill, focus cleanup,
 // translated keyboard, local error states, cancellation during cold starts.
 // ---- hosting ----
 function setForeground(scene, value) {
@@ -65,7 +65,7 @@ function fitKeyboard(window) {
   const offsets = [
     ["transform.scale", box.scale],
     ["transform.translation.x", box.x + box.width / 2 - W / 2],
-    ["transform.translation.y", box.y + box.bar + box.body / 2 - H / 2]
+    ["transform.translation.y", box.y + box.body / 2 - H / 2]
   ];
   for (const [path, value] of offsets) {
     const a = cls("CABasicAnimation").call("animationWithKeyPath:", path);
@@ -93,8 +93,10 @@ hook("SBInputUISceneController", "scenePresenter:didPresentScene:", (self, orig,
 });
 function endKeyboard() {
   if (!hosted || !hosted.keyboard) return;
-  hosted.keyboard.invalidate();
+  // Another dismiss can arrive while iOS is releasing keyboard focus.
+  const focus = hosted.keyboard;
   hosted.keyboard = null;
+  focus.invalidate();
 }
 function sceneOf(app) {
   const usual = shared("FBSceneManager").call("sceneWithIdentifier:", "sceneID:" + app + "-default");

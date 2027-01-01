@@ -10,11 +10,18 @@ https://eruaaaa.github.io/jinsb-repo/repo.json
 
 ## 角落小窗
 
-从左下角或右下角向内斜滑，在扇形菜单的应用图标上松手打开小窗。滑回角落松手可取消。拖动顶栏可以移动小窗，点窗外或 × 关闭。
+从左下角或右下角向内斜滑，在扇形菜单的应用图标上松手打开小窗。滑回角落松手可取消。小窗底部只有一条横条。
 
-- 面向普通直板 iPhone 竖屏，使用 jinsb 2.3.2 的脚本格式，尚待真机验证。
+### 0.2.0
+
+- 按住横条上滑关闭小窗，下滑将当前应用切到全屏。短距离慢拖后松手会回弹，点窗外仍可关闭。
+- 双侧触发区按屏幕尺寸扩大并向内移动。大圆角机型可从距屏幕侧边约 52 pt、距底边约 44 pt 处起手。
+- 如果底角挡到原应用的按钮，可在插件设置打开「缩小底角触发区」，改用较窄的底部横带。
+
+### 使用说明
+
+- 面向普通直板 iPhone 竖屏，使用 jinsb 2.3.2 的脚本格式。
 - 默认快捷项为信息、备忘录、日历、时钟和计算器。可按自己的顺序填写最多五个桌面名称或 Bundle ID，用逗号隔开。
-- 两个底角的透明手势区域可能影响其他应用的边缘操作。遇到冲突可在 jinsb 中停用此插件。
 
 ## 构建与发布
 
@@ -22,4 +29,4 @@ https://eruaaaa.github.io/jinsb-repo/repo.json
 
 ## 许可与来源
 
-按 [GPL-3.0](LICENSE) 分发。窗口、键盘和手势回调部分改编自 [Jond_ie 的 PullOver Pro 1.1.2](https://github.com/Jond-ie/jinsb-repo/tree/2cc159660f6ba7f12e52a61f31c660c9ec861c8b/tweaks/PullOverPro)。原作版权归 c1d3r（Will Smillie），移植及脚本改编由 Jond_ie 完成。2027-01-01 改为双底角扇形选取和居中可拖动小窗。手势参考[魅族小窗设计历程](https://mwx-page.meizu.com/xiaochuangmoshi02.html)。
+按 [GPL-3.0](LICENSE) 分发。窗口、键盘和手势回调部分改编自 [Jond_ie 的 PullOver Pro 1.1.2](https://github.com/Jond-ie/jinsb-repo/tree/2cc159660f6ba7f12e52a61f31c660c9ec861c8b/tweaks/PullOverPro)。原作版权归 c1d3r（Will Smillie），移植及脚本改编由 Jond_ie 完成。2027-01-01 加入双底角扇形选取、居中小窗和底部横条手势。手势参考[魅族小窗设计历程](https://mwx-page.meizu.com/xiaochuangmoshi02.html)。

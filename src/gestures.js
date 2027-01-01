@@ -41,17 +41,11 @@ function hideFan(immediate) {
   highlight(f, -1);
 }
 
-function setCard(x, y) {
-  box = Corner.card(W, H, x, y);
-  ui.card.call("setCenter:", [box.x + box.width / 2, box.y + box.height / 2]);
-}
 function present(item, fan) {
   if (!on || isLocked || landscape || closing || open) return;
   const id = ++generation;
   open = true;
   pinned = item.bundle;
-  setCard(null, null);
-  if (!open || id !== generation) return;
   transform(ui.card, 0.66, fan.f.sign * -W * 0.16, H * 0.16);
   ui.spinner.startAnimating();
   animate(0.24, 2, () => {
@@ -63,25 +57,58 @@ function present(item, fan) {
     if (id === generation && open) beginHosting();
   });
 }
-function dismiss(immediate = false) {
+// Hand the same app to iOS, keeping its scene in the foreground. A lock,
+// app switch or shutdown during the animation must invalidate the launch.
+function switchToFullScreen(app, id) {
+  if (!app || app === frontApp || !on || isLocked || landscape) return;
+  const sb = cls("UIApplication").sharedApplication();
+  const blocked = locked();
+  if (blocked || !closing || id !== generation) return;
+  const h = hosted;
+  const restore = h && h.forward;
+  if (h) h.forward = false;
+  let accepted = false;
+  try {
+    const result = sb.call("launchApplicationWithIdentifier:suspended:", app, false);
+    accepted = result !== false && result !== 0;
+  } catch (e) {
+    log("CornerFloat fullscreen", String(e));
+  } finally {
+    if (!accepted && h && hosted === h) h.forward = restore;
+  }
+}
+
+function dismiss(immediate = false, action = "outside") {
   if (immediate) interruption++;
   if (!ui) return;
   hideFan(immediate);
   if (!open && !closing) return;
   if (closing && !immediate) return;
-  const id = ++generation;
+  const id = ++generation, full = action === "full", app = pinned;
   closing = true;
   open = false;
-  moving = null;
+  pill = null;
   openId++;
   endKeyboard();
-  const shrink = () => {
-    alpha(ui.card, 0);
-    transform(ui.card, 0.91, 0, 18);
+  if (generation !== id) return;
+  const transition = () => {
+    if (full) {
+      const scale = 1 / box.scale;
+      transform(ui.card, scale, 0, (scale - 1) * box.bar / 2);
+    } else {
+      const up = action === "close";
+      alpha(ui.card, 0);
+      transform(ui.card, up ? 0.76 : 0.91, 0, up ? -H * 0.18 : 18);
+    }
     alpha(ui.backdrop, 0);
   };
   const finish = () => {
     if (generation !== id) return;
+    if (full) {
+      switchToFullScreen(app, id);
+      if (generation !== id) return;
+      alpha(ui.card, 0);
+    }
     stopHosting();
     ui.message.setHidden_(true);
     ui.symbol.setHidden_(true);
@@ -89,8 +116,8 @@ function dismiss(immediate = false) {
     pinned = null;
     closing = false;
   };
-  if (immediate) { shrink(); finish(); }
-  else { animate(0.17, 2, shrink); after(0.19, finish); }
+  if (immediate) { transition(); finish(); }
+  else { animate(0.17, 2, transition); after(0.19, finish); }
 }
 function cornerGesture(side, recognizer, state) {
   if (open || closing || !on || landscape || isLocked) return;
@@ -131,18 +158,24 @@ function cornerGesture(side, recognizer, state) {
   if (stamp === interruption && item && item.bundle !== frontApp) present(item, fan);
 }
 
-function moveCard(recognizer, state) {
-  if (!open) return;
-  if (state === 1) moving = { x: box.x, y: box.y };
-  if (!moving) return;
-  const delta = recognizer.call("translationInView:", ui.window);
-  if (!moving || !open) return;
-  if (state > 3) setCard(moving.x, moving.y);
-  else setCard(moving.x + delta[0], moving.y + delta[1]);
-  if (state >= 3) {
-    moving = null;
-    if (hosted && hosted.keyboard) fitKeyboard();
+function pillGesture(recognizer, state) {
+  if (!open || closing) return;
+  if (state === 1) pill = { id: generation };
+  const current = pill;
+  if (!current || current.id !== generation) return;
+  const [dx, dy] = recognizer.call("translationInView:", ui.window);
+  if (current !== pill || !open) return;
+  if (state <= 2) {
+    const frame = Corner.pillFeedback(Math.abs(dy) >= Math.abs(dx) ? dy : 0);
+    transform(ui.card, frame.scale, 0, frame.offsetY);
+    return;
   }
+  const speed = state === 3 ? recognizer.call("velocityInView:", ui.window)[1] : 0;
+  if (current !== pill || !open) return;
+  pill = null;
+  const action = state === 3 ? Corner.pillAction(dx, dy, speed) : "cancel";
+  if (action === "cancel") animate(0.18, 2, () => transform(ui.card, 1));
+  else dismiss(false, action);
 }
 
 // The gesture-target convention is adapted from PullOver Pro 1.1.2.
@@ -155,8 +188,8 @@ hook(TARGET, ACTION, (self, orig, g) => {
     const key = name.slice("cornerfloat.".length), state = g.state();
     if (stamp !== interruption) return;
     if (key === "right" || key === "left") cornerGesture(key, g, state);
-    else if (key === "move") moveCard(g, state);
-    else if (state === 3 && (key === "close" || key === "outside")) dismiss();
+    else if (key === "pill") pillGesture(g, state);
+    else if (state === 3 && key === "outside") dismiss();
   } catch (e) {
     log("CornerFloat gesture error", String(e));
     dismiss(true);
@@ -189,7 +222,7 @@ hook("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:
 });
 hook("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coordinator, context) => {
   orig();
-  if (!open && !drag) return;
+  if (!open && !drag && !closing) return;
   const mode = s => has(s, "unlockedEnvironmentMode") ? s.unlockedEnvironmentMode() : 0;
   const to = mode(context.toLayoutState()), from = mode(context.fromLayoutState());
   if (to === 1 || (from > 1 && to > 1 && from !== to)) dismiss(true);
@@ -205,7 +238,7 @@ hook("SBControlCenterController", "_willPresent", (self, orig) => { dismiss(true
 hook("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { dismiss(true); orig(); });
 hook("SBApplication", "_didExitWithContext:", (self, orig) => {
   orig();
-  if (open && self.bundleIdentifier() === pinned) dismiss(true);
+  if ((open || closing) && self.bundleIdentifier() === pinned) dismiss(true);
 });
 function refresh() {
   if (!ui) return build();

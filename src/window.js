@@ -30,8 +30,8 @@ function label(parent, frame, size, value, ink = "labelColor") {
   return v;
 }
 
-function makeFan(left, items) {
-  const f = Corner.fan(W, H, left, items.length);
+function makeFan(left, items, compact) {
+  const f = Corner.fan(W, H, left, items.length, compact);
   const R = f.radius + 44, d = 2 * R, size = f.size;
   // The circle is centered on the starting corner, so one transform expands
   // all five icons along their rays. Only the two hot areas accept a touch.
@@ -57,32 +57,19 @@ function makeFan(left, items) {
 function installFans() {
   const items = applicationList();
   if (ui.fans) for (const fan of ui.fans) fan.plate.removeFromSuperview();
-  ui.fans = [makeFan(true, items), makeFan(false, items)];
+  const compact = !!pref("compact");
+  ui.fans = [makeFan(true, items, compact), makeFan(false, items, compact)];
+  ui.fans.forEach((fan, i) => pointFrame(ui.edges[i], fan.f.zone));
 }
 
 function makeCard() {
   box = Corner.card(W, H);
-  const { x, y, width, height, bar, body } = box;
+  const { x, y, width, height, bar, body, hitHeight, hitWidth, gripWidth } = box;
   const card = ui.card = add(ui.window, [x, y, width, height]);
-  card.setBackgroundColor_(color("secondarySystemBackgroundColor"));
-  rounded(card, 21);
+  card.setBackgroundColor_(color("systemBackgroundColor"));
+  rounded(card, 23);
   alpha(card, 0);
-  const handle = add(card, [0, 0, width - bar, bar]);
-  gesture(handle, pan, "move");
-  const grip = add(handle, [width / 2 - 22, bar / 2 - 2, 44, 4]);
-  grip.setUserInteractionEnabled_(false);
-  grip.setBackgroundColor_(color("tertiaryLabelColor"));
-  rounded(grip, 2);
-  const close = add(card, [width - bar - 3, 0, bar + 3, bar]);
-  const cross = label(close, [6, 6, 28, 28], 20, "×", "secondaryLabelColor");
-  cross.setBackgroundColor_(color("tertiarySystemFillColor"));
-  rounded(cross, 14);
-  close.setIsAccessibilityElement_(true);
-  close.setAccessibilityLabel_("关闭小窗");
-  close.setAccessibilityTraits_(1);
-  gesture(close, tap, "close");
-
-  const content = ui.content = add(card, [0, bar, width, body]);
+  const content = ui.content = add(card, [0, 0, width, body]);
   content.setClipsToBounds_(true);
   ui.spinner = make("UIActivityIndicatorView").call("initWithActivityIndicatorStyle:", 101);
   content.addSubview_(ui.spinner);
@@ -95,6 +82,18 @@ function makeCard() {
   ui.message = label(content, [16, body / 2 - 12, width - 32, 64], 15, "");
   ui.message.setNumberOfLines_(0);
   ui.message.setHidden_(true);
+
+  // Keep the visual pill slim. The larger transparent pan target overlaps
+  // only the bottom centre of the hosted view, clear of its keyboard keys.
+  const handle = add(card, [(width - hitWidth) / 2, height - hitHeight, hitWidth, hitHeight]);
+  handle.setBackgroundColor_(color("clearColor"));
+  handle.setIsAccessibilityElement_(true);
+  handle.setAccessibilityLabel_("小窗控制，上滑关闭，下滑全屏");
+  const grip = add(handle, [(hitWidth - gripWidth) / 2, hitHeight - bar / 2 - 2.5, gripWidth, 5]);
+  grip.setUserInteractionEnabled_(false);
+  grip.setBackgroundColor_(color("labelColor"));
+  rounded(grip, 2.5);
+  gesture(handle, pan, "pill");
 }
 
 function build() {
@@ -114,8 +113,10 @@ function build() {
   win.setBackgroundColor_(color("clearColor"));
   win.call("setWindowLevel:", 1999);
   ui.haptic = make("UIImpactFeedbackGenerator").call("initWithStyle:", 0);
+  ui.edges = [];
   for (const left of [true, false]) {
-    const edge = add(win, Corner.fan(W, H, left).zone);
+    const edge = add(win, [0, 0, 0, 0]);
+    ui.edges.push(edge);
     edge.setBackgroundColor_(color("clearColor"));
     gesture(edge, pan, left ? "left" : "right");
   }
