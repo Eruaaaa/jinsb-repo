@@ -82,6 +82,15 @@ function placeFan(fan, f, items) {
   fan.text.call("setCenter:", local(f.label));
 }
 
+// Missing preferences on upgrade preserve both of the original targets.
+function edgeEnabled(key) {
+  const value = pref(key);
+  return value !== false && value !== 0 && value !== "0" && value !== "false";
+}
+function anyEdgeEnabled() {
+  return !!(ui && ui.sides && (ui.sides.left || ui.sides.right));
+}
+
 // Keep the two pan targets mounted while the card and menu fade out.
 // Only the targets draw anything at rest. The rest of the window passes through.
 function layoutEdges() {
@@ -102,7 +111,9 @@ function layoutEdges() {
     layer.call("setCornerRadius:", Math.min(13, fan.f.zone[2] / 2, fan.f.zone[3] / 2));
     // The visual pull may extend beyond a narrow edge. Its hit box stays put.
     edge.setClipsToBounds_(false);
-    edge.setUserInteractionEnabled_(true);
+    const enabled = i ? ui.sides.right : ui.sides.left;
+    edge.setUserInteractionEnabled_(enabled);
+    edge.setHidden_(!enabled);
     edge.setBackgroundColor_(ui.idleColor);
     fan.edge = edge;
     if (i === 1) {
@@ -113,6 +124,7 @@ function layoutEdges() {
         rounded(ui.indicator, 1.5);
       } else pointFrame(ui.indicator, rect);
       ui.indicator.setBackgroundColor_(ui.indicatorColor);
+      ui.indicator.setHidden_(!enabled);
     }
   });
 }
@@ -140,7 +152,7 @@ function updateRecentApps() {
   } finally { ui.loadingRecents = false; }
 }
 function queueRecents() {
-  if (!ui || !ui.fans) return;
+  if (!anyEdgeEnabled() || !ui.fans) return;
   ui.recentsDirty = true;
   const revision = ++menuRevision;
   after(0.28, () => { if (revision === menuRevision) updateRecentApps(); });
@@ -152,8 +164,12 @@ function installFans() {
   if (!ui.fixed || ui.appSetting !== appSetting) ui.fixed = favoriteApps(appSetting);
   ui.appSetting = appSetting;
   ui.compact = !!pref("compact");
-  ui.settings = { bottom: pref("zoneBottom"), width: pref("zoneWidth"), height: pref("zoneHeight") };
-  arrangeMenus(recentApps(ui.fixed, ui.recent || []));
+  ui.sides = { left: edgeEnabled("leftEnabled"), right: edgeEnabled("rightEnabled") };
+  ui.settings = {
+    bottom: pref("zoneBottom"), width: pref("zoneWidth"), height: pref("zoneHeight"),
+    distance: pref("iconDistance")
+  };
+  arrangeMenus(anyEdgeEnabled() ? recentApps(ui.fixed, ui.recent || []) : []);
   ui.recentsDirty = false;
   ui.indicatorOpacity = Corner.opacity(pref("indicatorOpacity"));
   ui.indicatorColor = shade(ui.indicatorOpacity);
@@ -304,5 +320,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.7.1 ready", W, H);
+  log("CornerFloat 0.8.0 ready", W, H);
 }

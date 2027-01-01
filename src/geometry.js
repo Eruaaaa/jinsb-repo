@@ -35,14 +35,13 @@ const Corner = (() => {
     const top = height - bottom - zh;
     const zone = [left ? 0 : width - zw, top, zw, zh];
     let radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
-    let size = Math.min(44, Math.floor(radius * 0.241));
+    let ratio = 0.241;
 
     // The fan turns toward the middle as the handle rises. Keep the active
     // icon and its shadow clear of both the status area and the Home indicator.
     const rad = Math.PI / 180;
     const reach = radius * Math.sin(14 * rad);
-    const inset = Math.min(Math.floor(zw / 4), Math.floor(reach - 0.08 * (radius + zh) - 1));
-    const x = left ? zw - inset : width - zw + inset;
+    let inset = Math.min(Math.floor(zw / 4), Math.floor(reach - 0.08 * (radius + zh) - 1));
     const gapRatio = count > 5 ? 1.55 : 1.5;
     const minGap = 47;
     let span = 76, edgeAngle = 8;
@@ -54,20 +53,39 @@ const Corner = (() => {
       edgeAngle = 74 - span;
       // Leave a full icon diagonal between centres. Fit a possible outer
       // ring even when there are no recent apps, so favourites never shift.
-      const ratio = 2 * Math.sin(innerStep * rad / 2) / Math.SQRT2;
+      ratio = 2 * Math.sin(innerStep * rad / 2) / Math.SQRT2;
       const room = Math.min(width - zw + inset, height / 2 - 56) - 2;
       radius = Math.floor(Math.min(radius * (1 + (count - 5) / 15),
         room / (1 + (gapRatio + 0.6) * ratio), (room - minGap) / (1 + 0.6 * ratio)));
-      size = Math.floor(radius * ratio);
     }
+    const distance = setting(settings.distance, 100, 60, 130);
+    if (distance < 100) {
+      // Leave room for the app name and keep at least 22 pt icons on a full arc.
+      const minimumRadius = Math.max(108, Math.ceil(22 / ratio));
+      radius = Math.min(radius, Math.max(minimumRadius, radius * distance / 100));
+    }
+    const size = Math.floor(radius * ratio);
     const margin = size * 0.6 + 1, anchor = top + zh / 2;
+    const gap = Math.max(minGap, Math.round(size * gapRatio));
+    if (distance > 100) {
+      // Keep normal icon sizes and reserve the outer ring even with no recents.
+      // Leave 10 pt for shadow inside the 360 pt menu plate.
+      const room = Math.min(width - zw + inset, height / 2 - 56, 350);
+      radius = Math.max(radius, Math.min(radius * distance / 100, room - margin - gap));
+    }
     const offset = margin - radius * Math.sin(edgeAngle * rad);
     const y = clamp(anchor, 56 + offset, height - 34 - offset);
     const vertical = anchor >= height / 2 ? 1 : -1;
+    if (distance < 100) {
+      // A shorter arc still has to accept a diagonal pull from the
+      // innermost corner of the trigger to its steepest icon.
+      const rise = radius + Math.abs(anchor - y) + zh / 2;
+      inset = Math.min(inset, radius * Math.sin(14 * rad) - 0.08 * rise - 1);
+    }
+    const x = left ? zw - inset : width - zw + inset;
     const room = vertical > 0 ? height - 34 - y : y - 56;
     // Keep favourites in the same places regardless of which recent apps
     // are available. Each ring has its own limit near the top and bottom.
-    const gap = Math.max(minGap, Math.round(size * gapRatio));
     const outerRadius = outerCount ? Math.min(radius + gap, width - (zw - inset) - margin) : radius;
     const points = [];
     let reverse = 0.30;
@@ -94,12 +112,21 @@ const Corner = (() => {
       // Keep a straight pull within reach of recent apps when the centre
       // was raised or lowered to make space for a longer favourites arc.
       const centre = count > 5 ? Math.asin(clamp((y - anchor) * vertical / outerRadius, -1, 1)) / rad : 0;
-      const pitch = count > 5 ? Math.min(19, 2 * Math.asin(33 / outerRadius) / rad) : 19;
+      const pitch = Math.min(19, 2 * Math.asin((count > 5 ? 33 : 44) / outerRadius) / rad);
       ring(outerRadius, outerCount, pitch * (outerCount - 1), centre);
     }
     const tilt = (low + (count - 1) * step / 2) * rad;
     const label = [x + sign * radius * (count < 5 ? 0.36 : 0.39),
       clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
+    if (distance < 100) {
+      // Fit the 92 × 28 label inside the inner arc, with 2 pt at the screen edge.
+      const clearance = offset => Math.sqrt(Math.max(0, radius ** 2 - (offset + margin) ** 2)) - margin;
+      const roomX = clearance(Math.abs(label[1] - y) + 14) - 46;
+      const along = Math.max(48 - (zw - inset), Math.min(roomX, Math.abs(label[0] - x)));
+      label[0] = x + sign * along;
+      const roomY = Math.max(0, clearance(along + 46) - 14);
+      label[1] = clamp(label[1], y - roomY, y + roomY);
+    }
     // A very low start can run just below the last icon's safe-area margin.
     const hitRadius = Math.max(46, anchor - (height - 34 - margin) + 1);
     return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, low, step, reverse, corner, bottom, hitRadius };

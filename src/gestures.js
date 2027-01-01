@@ -295,7 +295,10 @@ hook(TARGET, ACTION, (self, orig, g) => {
   try {
     if (!ui || !on) return;
     const key = name.slice("cornerfloat.".length);
-    if (stamp !== interruption) return;
+    if (stamp !== interruption || !ui.sides) return;
+    // A recognizer may deliver one last event while its edge is being hidden.
+    if ((key === "left" || key === "editLeft") && !ui.sides.left) return;
+    if ((key === "right" || key === "editRight") && !ui.sides.right) return;
     if (editor) {
       if (key.startsWith("reorder")) reorderPicker(key, g, state);
       else if (state === 3) pickerAction(key);
@@ -323,10 +326,10 @@ function syncVisibility(restore = false) {
 function updateVisibility(restore = false) {
   if (!ui) return;
   let ready = true;
-  if (!on || landscape || isLocked) dismiss(true);
+  if (!on || landscape || isLocked || !anyEdgeEnabled()) dismiss(true);
   else if (restore) ready = restoreWindow();
   // Another lock or disable may have arrived during the window calls.
-  ui.window.setHidden_(!on || landscape || isLocked);
+  ui.window.setHidden_(!on || landscape || isLocked || !anyEdgeEnabled());
   return ready;
 }
 // A foreground notification can precede the end of the display transition.
