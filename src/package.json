@@ -1,10 +1,10 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "从任一侧向内横拉、斜上或斜下滑动展开。朝内圈快滑可提前松手，继续拉远进入后台应用，滑回触发区取消。右侧指示条带 1 像素白色描边。",
+  "description": "从任一侧向内横拉、斜上或斜下滑动展开。朝内圈快滑可提前松手，继续拉远进入后台应用，滑回触发区取消。右侧指示条的白色细边已调淡，方便在深色背景上辨认。",
   "only": "bar",
   "prefs": [
     {
@@ -50,7 +50,7 @@
     },
     {
       "kind": "note",
-      "title": "黑色竖条带 1 像素白色描边，长度随触发区高度变化。竖条和描边一起调节不透明度，0 隐藏，100 完全不透明。"
+      "title": "竖条长度跟随触发区高度。白色细边的不透明度为黑条的四分之一。调到 0 时整条隐藏。"
     },
     {
       "kind": "switch", "key": "compact", "title": "使用贴底小触发区预设", "default": false

@@ -93,15 +93,15 @@ function anyEdgeEnabled() {
   return !!(ui && ui.sides && (ui.sides.left || ui.sides.right));
 }
 
-// One display pixel inside the existing outline. Fade and stretch both
-// colours as a single mark so the white backing never tints the black core.
+// Only the one-pixel rim shows through around the opaque black core.
+// At the default 40% group opacity the rim is 10% white.
 function layoutIndicator(edge, rect, enabled) {
   const pixel = 1 / Math.max(1, Number(device.scale) || 1);
   const core = [pixel, pixel, rect[2] - 2 * pixel, rect[3] - 2 * pixel];
   if (!ui.indicator) {
     const rim = ui.indicator = add(edge, rect);
     rim.setUserInteractionEnabled_(false);
-    rim.setBackgroundColor_(color("whiteColor"));
+    rim.setBackgroundColor_(color("whiteColor").call("colorWithAlphaComponent:", 0.25));
     rounded(rim, rect[2] / 2);
     rim.layer().call("setAllowsGroupOpacity:", true);
     const fill = ui.indicatorFill = add(rim, core);
@@ -370,5 +370,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.9.2 ready", W, H);
+  log("CornerFloat 0.9.3 ready", W, H);
 }
