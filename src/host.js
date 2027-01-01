@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from PullOver Pro 1.1.2 by Jond_ie, original by c1d3r (Will Smillie).
-// Changes (2027-01-01): centered content, bottom pill, focus cleanup,
+// Changes (2027-01-01): centered content, focus cleanup,
 // translated keyboard, local error states, cancellation during cold starts.
 // ---- hosting ----
 function setForeground(scene, value) {
@@ -62,10 +62,11 @@ function fitKeyboard(window) {
   if (!window) return;                      // made when an app first needs it: the hook below comes back
   const firstFit = !keys;
   const layer = keys = window.layer();
+  const frame = liveBox;
   const offsets = [
-    ["transform.scale", box.scale],
-    ["transform.translation.x", box.x + box.width / 2 - W / 2],
-    ["transform.translation.y", box.y + box.body / 2 - H / 2]
+    ["transform.scale", frame.scale],
+    ["transform.translation.x", frame.x + frame.width / 2 - W / 2],
+    ["transform.translation.y", frame.y + frame.height / 2 - H / 2]
   ];
   for (const [path, value] of offsets) {
     const a = cls("CABasicAnimation").call("animationWithKeyPath:", path);
@@ -147,12 +148,7 @@ function takeKeyboard() {
   hosted.keyboard = lockKeyboard(hosted.scene);
   fitKeyboard();
   const id = openId;
-  function checkFocus() {
-    if (id !== openId || !open || !hosted) return;
-    if (pill) { pill.checkFocus = checkFocus; return; }
-    fitKeyboard();
-  }
-  after(1, checkFocus);
+  after(1, () => { if (id === openId && open && hosted && !resizing) fitKeyboard(); });
 }
 function say(text) { ui.message.setText_(text); ui.message.setHidden_(false); ui.symbol.setHidden_(false); ui.spinner.stopAnimating(); }
 // An app that is not running has no scene, or an old one without a process: start it and look for up to 6 seconds.

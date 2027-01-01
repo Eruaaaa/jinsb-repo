@@ -12,7 +12,9 @@ const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 let ui = null, W = 0, H = 0, box = null;
 let on = true, open = false, landscape = false, isLocked = false;
 let pinned = null, frontApp = null, hosted = null, openId = 0;
-let drag = null, pill = null, generation = 0, closing = false;
+let drag = null, generation = 0, closing = false;
+// box is the immutable hosting frame. liveBox includes the card transform.
+let liveBox = null, resizing = null, lastScale = null;
 const pointFrame = (view, rect) => view.call("setFrame:", rect);
 const alpha = (view, n) => view.call("setAlpha:", n);
 const transform = (v, k, dx = 0, dy = 0) => v.call("setTransform:", [k, 0, 0, k, dx, dy]);

@@ -18,15 +18,22 @@ const Corner = (() => {
     return Number.isFinite(n) ? clamp(Math.round(n), min, max) : fallback;
   }
 
+  // The very smallest zones can otherwise be entirely inside a rounded corner.
+  function cornerClearance(radius, distance) {
+    const along = Math.max(0, radius - distance);
+    return radius - Math.sqrt(Math.max(0, (radius - 2) ** 2 - along ** 2));
+  }
+
   function fan(width, height, left, count = apps.length, compact = false, settings = {}) {
     const sign = left ? 1 : -1;
-    const side = 8;
     const zw = compact ? clamp(Math.round(width * 0.20), 64, 88)
                        : setting(settings.width, 88, 16, Math.min(120, Math.floor(width / 2) - 40));
     const zh = compact ? 30 : setting(settings.height, 64, 20, 160);
-    const bottom = compact ? 6 : setting(settings.bottom, 12, 0, Math.min(800, height - zh - 56));
+    const corner = Math.min(62, Math.round(width * 0.14));
+    const minimum = Math.max(0, Math.ceil(cornerClearance(corner, zw / 2) - zh / 2));
+    const bottom = compact ? 6 : Math.max(minimum, setting(settings.bottom, 12, 0, Math.min(800, height - zh - 56)));
     const top = height - bottom - zh;
-    const zone = [left ? side : width - side - zw, top, zw, zh];
+    const zone = [left ? 0 : width - zw, top, zw, zh];
     const radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
     const size = Math.min(44, Math.floor(radius * 0.241));
 
@@ -35,7 +42,7 @@ const Corner = (() => {
     const rad = Math.PI / 180;
     const reach = radius * Math.sin(14 * rad);
     const inset = Math.min(Math.floor(zw / 4), Math.floor(reach - 0.08 * (radius + zh) - 1));
-    const x = left ? side + zw - inset : width - side - zw + inset;
+    const x = left ? zw - inset : width - zw + inset;
     const margin = size * 0.6 + 1, anchor = top + zh / 2;
     const y = clamp(anchor, 56 + margin - radius * Math.sin(8 * rad),
                             height - 34 - margin + radius * Math.sin(8 * rad));
@@ -54,13 +61,24 @@ const Corner = (() => {
     // The farthest start in a tall zone has the steepest path back to the last icon.
     const last = points[count - 1];
     const reverse = Math.max(0.30, ((last[1] - anchor) * vertical + zh / 2) / (Math.abs(last[0] - x) - inset) + 0.02);
-    return { sign, vertical, x, y, radius, points, size, zone, label, low, step, reverse };
+    return { sign, vertical, x, y, radius, points, size, zone, label, low, step, reverse, corner, bottom };
   }
 
   // Position within the right trigger. The mark never receives touches.
   function indicator(f) {
-    const [, , w, h] = f.zone, length = Math.min(24, h - 6);
-    return [w - 6, (h - length) / 2, 3, length];
+    const [, , w, h] = f.zone;
+    // Follow the full height with two points of padding at either end.
+    // Trim the bottom near the glass curve to keep the mark on screen.
+    const clearance = cornerClearance(f.corner, Math.min(22, w - 5));
+    const pad = clamp(Math.ceil(clearance) - f.bottom, 2, h / 2);
+    const gap = clamp(Math.ceil(cornerClearance(f.corner, f.bottom + pad)), 3, w - 5);
+    return [w - gap - 3, 2, 3, h - 2 - pad];
+  }
+
+  // An elastic pull travels at most 12 pt. Only the mark moves.
+  function pull(dx) {
+    const t = 1 - (1 - clamp(-dx / 72, 0, 1)) ** 3;
+    return [1 + 0.32 * t, 0, 0, 1 - 0.18 * t, t ? -12 * t : 0, 0];
   }
   const opacity = value => setting(value, 40, 0, 100) / 100;
 
@@ -93,32 +111,35 @@ const Corner = (() => {
     return result;
   }
 
-  function card(w, h, x, y) {
-    const scale = Math.min(0.68, 350 / w, (h - 132) / h);
+  function card(w, h, x, y, requested) {
+    const initial = Math.min(0.68, 350 / w, (h - 132) / h);
+    const scale = clamp(Number.isFinite(requested) ? requested : initial,
+      Math.max(0.42, 160 / w), Math.min(0.88, 1 - 104 / h));
     const width = scale * w, body = scale * h, height = body;
     const cx = x == null ? (w - width) / 2 : x;
     const cy = y == null ? (h - body) / 2 : y;
-    const gripWidth = Math.round(clamp(width * 0.36, 82, 116));
-    const hitWidth = gripWidth + 64;
     return { x: clamp(cx, 8, w - width - 8), y: clamp(cy, 52, h - height - 36),
-      width, height, body, scale, gripWidth, gripHeight: 5, gripInset: 8, hitWidth, hitHeight: 44, hitOutside: 14 };
+      width, height, body, scale };
   }
 
-  function pillAction(dx, dy, velocityY = 0) {
-    const distance = Math.abs(dy);
-    if (distance < 14 || distance < Math.abs(dx) * 1.2) return "cancel";
-    if (distance < 44 && !(Math.sign(dy) * velocityY >= 550)) return "cancel";
-    return dy < 0 ? "close" : "full";
+  // Translation is measured in screen points from the start of the pan.
+  // Blend the two axis estimates so sideways and vertical pulls both work.
+  function resize(w, h, start, left, dx, dy) {
+    const travel = Math.abs(dx) + Math.abs(dy);
+    if (!Number.isFinite(travel) || !travel) return start;
+    const horizontal = (left ? -dx : dx) / w, vertical = dy / h;
+    const delta = (horizontal * Math.abs(dx) + vertical * Math.abs(dy)) / travel;
+    const anchorX = left ? start.x + start.width : start.x;
+    const max = Math.min(((left ? anchorX : w - anchorX) - 8) / w, (h - start.y - 36) / h);
+    const size = card(w, h, undefined, undefined, Math.min(max, start.scale + delta));
+    size.x = left ? anchorX - size.width : anchorX;
+    size.y = start.y;
+    return size;
   }
 
-  function pillFeedback(dy) {
-    if (dy < 0) {
-      const distance = -dy;
-      return { scale: 1 - 0.88 * distance / (distance + 245), offsetY: 0 };
-    }
-    const amount = Math.min(dy, 150);
-    return { scale: 1 + 0.2 * amount / (amount + 74), offsetY: amount * 0.32 };
-  }
+  // Shrink the touch area vertically with small apps so that controls just
+  // above their bottom safe area stay within reach.
+  const resizeHeight = frame => Math.min(30, 42 * frame.scale);
 
-  return { apps, fan, indicator, opacity, inside, intent, hit, card, pillAction, pillFeedback };
+  return { apps, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight };
 })();

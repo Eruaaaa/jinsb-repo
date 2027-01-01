@@ -6,8 +6,8 @@ function clearInterruptedFrame() {
   if (!ui || open || drag || closing) return;
   alpha(ui.backdrop, 0);
   alpha(ui.card, 0);
-  ui.pillTarget.setHidden_(true);
   ui.spinner.stopAnimating();
+  if (ui.indicator) transform(ui.indicator, 1);
   for (const f of ui.fans || []) {
     alpha(f.plate, 0);
     transform(f.plate, 0.55);
@@ -29,20 +29,64 @@ function highlight(fan, next) {
   if (previous < 0 || next < 0) fan.text.setHidden_(next < 0);
 }
 
+function pullIndicator(d, dx) {
+  if (d.side !== "right" || !ui.indicatorOpacity) return;
+  const matrix = Corner.pull(dx);
+  if ((d.offset || 0) === matrix[4]) return;
+  d.offset = matrix[4];
+  ui.indicator.call("setTransform:", matrix);
+}
+
 function hideFan(immediate) {
   const d = drag;
   drag = null;
   if (!d) return;
   const f = d.fan;
   if (ui.showZones) f.edge.setBackgroundColor_(ui.idleColor);
-  if (!d.shown) return;
+  if (!d.shown && !d.offset) return;
   const finish = () => {
-    alpha(f.plate, 0);
-    transform(f.plate, 0.55);
-    alpha(ui.backdrop, 0);
+    if (d.offset) transform(ui.indicator, 1);
+    if (d.shown) {
+      alpha(f.plate, 0);
+      transform(f.plate, 0.55);
+      alpha(ui.backdrop, 0);
+    }
   };
-  if (immediate) finish(); else animate(0.14, 2, finish);
-  highlight(f, -1);
+  if (immediate) finish(); else animate(d.offset ? 0.18 : 0.14, 2, finish);
+  if (d.shown) highlight(f, -1);
+}
+
+// UIKit applies the card transform to hit testing as well as drawing. Keeping
+// the hosted content at its original scale avoids a second resize on launch.
+function positionCard(factor = 1, drop = 0) {
+  const dx = liveBox.x + liveBox.width / 2 - (box.x + box.width / 2);
+  const dy = liveBox.y + liveBox.height / 2 - (box.y + box.height / 2);
+  transform(ui.card, factor * liveBox.scale / box.scale, dx, dy + drop);
+}
+
+function resizeGesture(key, recognizer, state) {
+  if (!open || closing || !on || landscape || isLocked) return;
+  if (state === 1 && !resizing) {
+    resizing = { id: generation, start: liveBox, key, recognizer };
+  }
+  const r = resizing;
+  if (!r || r.id !== generation || r.key !== key) return;
+  let next = r.start;
+  if (state <= 3) {
+    const [dx, dy] = recognizer.call("translationInView:", ui.window);
+    if (r !== resizing || !open) return;
+    next = Corner.resize(W, H, r.start, key === "resizeLeft", dx, dy);
+  }
+  if (next.scale !== liveBox.scale) {
+    liveBox = next;
+    positionCard();
+  }
+  if (state < 3 || r !== resizing || !open) return;
+  resizing = null;
+  if (state === 3) lastScale = liveBox.scale;
+  layoutResizeTargets();
+  // Updating a separate keyboard layer on every move would stall the pan.
+  if (open && generation === r.id && hosted && hosted.keyboard) fitKeyboard();
 }
 
 function present(item, fan) {
@@ -50,68 +94,38 @@ function present(item, fan) {
   const id = ++generation;
   open = true;
   pinned = item.bundle;
-  transform(ui.card, 0.66, fan.f.sign * -W * 0.16, clamp(fan.f.y - H / 2, -H * 0.16, H * 0.16));
+  liveBox = Corner.card(W, H, undefined, undefined, lastScale);
+  layoutResizeTargets();
+  if (generation !== id || !open) return;
+  transform(ui.card, 0.66 * liveBox.scale / box.scale, fan.f.sign * -W * 0.16, clamp(fan.f.y - H / 2, -H * 0.16, H * 0.16));
   ui.spinner.startAnimating();
   animate(0.24, 2, () => {
     alpha(ui.backdrop, 1);
-    transform(ui.card, 1);
+    positionCard();
     alpha(ui.card, 1);
   });
-  if (id === generation && open) ui.pillTarget.setHidden_(false);
   after(0.025, () => {
     if (id === generation && open) beginHosting();
   });
 }
-// Hand the same app to iOS, keeping its scene in the foreground. A lock,
-// app switch or shutdown during the animation must invalidate the launch.
-function switchToFullScreen(app, id) {
-  if (!app || app === frontApp || !on || isLocked || landscape) return;
-  const sb = cls("UIApplication").sharedApplication();
-  const blocked = locked();
-  if (blocked || !closing || id !== generation) return;
-  const h = hosted;
-  const restore = h && h.forward;
-  if (h) h.forward = false;
-  let accepted = false;
-  try {
-    const result = sb.call("launchApplicationWithIdentifier:suspended:", app, false);
-    accepted = result !== false && result !== 0;
-  } catch (e) {
-    log("CornerFloat fullscreen", String(e));
-  } finally {
-    if (!accepted && h && hosted === h) h.forward = restore;
-  }
-}
 
-function dismiss(immediate = false, action = "outside") {
+function dismiss(immediate = false) {
   if (immediate) interruption++;
   if (!ui) return;
   hideFan(immediate);
-  if (!open && !closing) return;
-  if (closing && !immediate) return;
-  const id = ++generation, full = action === "full", app = pinned;
+  if (!open && !(closing && immediate)) return;
+  const id = ++generation;
   closing = true;
   open = false;
-  pill = null;
+  resizing = null;
   openId++;
-  const closingUp = action === "close";
   const transition = () => {
-    if (full) {
-      transform(ui.card, 1 / box.scale);
-    } else {
-      if (closingUp) transform(ui.card, 0.06);
-      else transform(ui.card, 0.91, 0, 18);
-      alpha(ui.card, 0);
-    }
+    positionCard(0.91, 18);
+    alpha(ui.card, 0);
     alpha(ui.backdrop, 0);
   };
   const finish = () => {
     if (generation !== id) return;
-    if (full) {
-      switchToFullScreen(app, id);
-      if (generation !== id) return;
-      alpha(ui.card, 0);
-    }
     stopHosting();
     ui.message.setHidden_(true);
     ui.symbol.setHidden_(true);
@@ -119,38 +133,33 @@ function dismiss(immediate = false, action = "outside") {
     pinned = null;
     closing = false;
   };
-  const duration = closingUp ? 0.12 : 0.17;
-  // Start the native animation before relinquishing keyboard focus.
-  if (immediate) transition(); else animate(duration, 2, transition);
+  if (immediate) transition(); else animate(0.17, 2, transition);
   if (generation !== id) return;
-  ui.pillTarget.setHidden_(true);
-  if (generation !== id) return;
-  if (!immediate) after(duration + 0.02, finish);
+  if (!immediate) after(0.19, finish);
   endKeyboard();
   if (immediate) finish();
 }
+
 function cornerGesture(side, recognizer, state) {
   if (open || closing || !on || landscape || isLocked) return;
   if (state === 1 && !drag) {
-    drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false, rejected: false };
+    drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false };
     if (ui.showZones) drag.fan.edge.setBackgroundColor_(ui.activeColor);
   }
   const d = drag;
   if (!d || d.side !== side) return;
-  if (state > 3 || d.rejected) {
-    if (state >= 3) hideFan(false);
-    return;
-  }
+  if (state > 3) return hideFan(false);
   const fan = d.fan;
   if (!d.shown) {
     const diff = recognizer.call("translationInView:", ui.window);
     if (drag !== d) return;
     const intent = Corner.intent(fan.f, diff[0], diff[1]);
     if (intent !== 1) {
-      d.rejected = intent < 0;
-      if (state === 3) hideFan(true);
+      if (state === 3 || intent < 0) hideFan(false);
+      else pullIndicator(d, diff[0]);
       return;
     }
+    d.initialDx = diff[0];
     d.shown = true;
     ui.haptic.prepare();
     animate(0.15, 2, () => {
@@ -161,61 +170,31 @@ function cornerGesture(side, recognizer, state) {
   }
   if (drag !== d) return;
   const p = recognizer.call("locationInView:", ui.window);
-  const index = Corner.hit(fan.f, p[0], p[1], fan.active);
   if (drag !== d) return;
-  if (state !== 3) return highlight(fan, index);
+  const index = Corner.hit(fan.f, p[0], p[1], fan.active);
+  if (state !== 3) {
+    // Reuse the location required for selection, even when the pull reverses.
+    if (d.startX == null) d.startX = p[0] - d.initialDx;
+    pullIndicator(d, p[0] - d.startX);
+    if (drag === d) highlight(fan, index);
+    return;
+  }
   const item = fan.items[index], stamp = interruption;
   hideFan(false);
   if (stamp === interruption && item && item.bundle !== frontApp) present(item, fan);
 }
 
-function rebound(current) {
-  animate(0.18, 2, () => transform(ui.card, 1));
-  if (current.checkFocus) after(0.2, current.checkFocus);
-}
-
-function pillGesture(recognizer, state) {
-  if (!open || closing) return;
-  if (state === 1) pill = { id: generation, recognizer, dy: 0 };
-  const current = pill;
-  if (!current || current.id !== generation) return;
-  if (state > 3) {
-    pill = null;
-    rebound(current);
-    return;
-  }
-  const [dx, dy] = recognizer.call("translationInView:", ui.window);
-  if (current !== pill || !open) return;
-  if (state <= 2) {
-    const distance = Math.abs(dy) >= Math.abs(dx) ? Math.min(150, dy) : 0;
-    if (distance === current.dy) return;
-    current.dy = distance;
-    const frame = Corner.pillFeedback(distance);
-    transform(ui.card, frame.scale, 0, frame.offsetY);
-    return;
-  }
-  // Only borderline flicks need a velocity sample.
-  const distance = Math.abs(dy);
-  const speed = distance >= 14 && distance < 44 && distance >= Math.abs(dx) * 1.2
-    ? recognizer.call("velocityInView:", ui.window)[1] : 0;
-  if (current !== pill || !open) return;
-  pill = null;
-  const action = Corner.pillAction(dx, dy, speed);
-  if (action === "cancel") rebound(current);
-  else dismiss(false, action);
-}
-
-// A bridge can hand the same UIKit gesture back as a different JS object.
-// Check ownership on every unfamiliar object, including during a pill drag.
-let batchGesture = true;
+// Reuse the name only for the exact recognizer that started this resize.
 function gestureInfo(g) {
-  if (pill && pill.recognizer === g) return { name: "cornerfloat.pill", state: g.state() };
-  if (pill && batchGesture) {
+  if (resizing && resizing.recognizer === g) {
+    return { name: "cornerfloat." + resizing.key, state: g.state() };
+  }
+  if (resizing && !resizing.singleReads) {
     try {
       const info = g.call("dictionaryWithValuesForKeys:", ["name", "state"]);
       if (info && typeof info.name === "string" && typeof info.state === "number") return info;
     } catch (_) {}
-    batchGesture = false;
+    if (resizing) resizing.singleReads = true;
   }
   const name = g.name();
   return { name, state: typeof name === "string" && name.startsWith("cornerfloat.") ? g.state() : 0 };
@@ -231,8 +210,8 @@ hook(TARGET, ACTION, (self, orig, g) => {
     const key = name.slice("cornerfloat.".length);
     if (stamp !== interruption) return;
     if (key === "right" || key === "left") cornerGesture(key, g, state);
-    else if (key === "pill") pillGesture(g, state);
-    else if (state === 3 && key === "outside") dismiss();
+    else if (key === "resizeLeft" || key === "resizeRight") resizeGesture(key, g, state);
+    else if (state === 3 && key === "outside" && !resizing) dismiss();
   } catch (e) {
     log("CornerFloat gesture error", String(e));
     dismiss(true);

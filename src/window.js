@@ -76,7 +76,12 @@ function layoutEdges() {
       ui.edges.push(edge);
       gesture(edge, pan, i ? "right" : "left");
     } else pointFrame(edge, fan.f.zone);
-    rounded(edge, Math.min(13, fan.f.zone[2] / 2, fan.f.zone[3] / 2));
+    // Keep the screen-facing edge straight and round the two inner corners.
+    const layer = edge.layer();
+    layer.call("setMaskedCorners:", i === 0 ? 10 : 5);
+    layer.call("setCornerRadius:", Math.min(13, fan.f.zone[2] / 2, fan.f.zone[3] / 2));
+    // The visual pull may extend beyond a narrow edge. Its hit box stays put.
+    edge.setClipsToBounds_(false);
     edge.setUserInteractionEnabled_(true);
     edge.setBackgroundColor_(ui.idleColor);
     fan.edge = edge;
@@ -105,7 +110,8 @@ function installFans() {
     ui.appSetting = appSetting;
   }
   ui.fans.forEach((fan, i) => placeFan(fan, layouts[i]));
-  ui.indicatorColor = shade(Corner.opacity(pref("indicatorOpacity")));
+  ui.indicatorOpacity = Corner.opacity(pref("indicatorOpacity"));
+  ui.indicatorColor = shade(ui.indicatorOpacity);
   ui.showZones = !!pref("showZones");
   ui.idleColor = ui.showZones ? color("systemBlueColor").call("colorWithAlphaComponent:", 0.42)
                              : color("systemGrayColor").call("colorWithAlphaComponent:", 0.02);
@@ -113,38 +119,17 @@ function installFans() {
   layoutEdges();
 }
 
-// MaterialKit observes the luminance below the pill in the compositor.
-// No screen capture or JavaScript sampling is needed during a gesture.
-function makeGrip(card, frame) {
-  let grip = null;
-  try {
-    const kind = cls("MTLumaDodgePillView");
-    if (kind) {
-      const object = kind.alloc();
-      if (has(object, "initWithFrame:settings:")) {
-        const config = cls("MTLumaDodgePillSettings");
-        const settings = has(config, "sharedInstance") && config.sharedInstance();
-        if (settings) grip = object.call("initWithFrame:settings:", frame, settings);
-      } else if (has(object, "initWithFrame:")) {
-        grip = object.call("initWithFrame:", frame);
-      }
-    }
-  } catch (e) {
-    log("CornerFloat adaptive pill unavailable", String(e));
-  }
-  if (grip) card.addSubview_(grip);
-  else {
-    grip = add(card, frame);
-    grip.setBackgroundColor_(color("labelColor"));
-    rounded(grip, frame[3] / 2);
-  }
-  grip.setUserInteractionEnabled_(false);
-  return grip;
+function layoutResizeTargets() {
+  const factor = box.scale / liveBox.scale;
+  const width = 32 * factor, height = Corner.resizeHeight(liveBox) * factor;
+  ui.resizeTargets.forEach((target, i) => {
+    pointFrame(target, [i ? box.width - width : 0, box.height - height, width, height]);
+  });
 }
 
 function makeCard() {
-  box = Corner.card(W, H);
-  const { x, y, width, height, body, hitHeight, hitWidth, hitOutside, gripWidth, gripHeight, gripInset } = box;
+  box = liveBox = Corner.card(W, H);
+  const { x, y, width, height, body } = box;
   const card = ui.card = add(ui.window, [x, y, width, height]);
   card.setBackgroundColor_(color("systemBackgroundColor"));
   rounded(card, 23);
@@ -163,16 +148,15 @@ function makeCard() {
   ui.message.setNumberOfLines_(0);
   ui.message.setHidden_(true);
 
-  ui.grip = makeGrip(card, [(width - gripWidth) / 2, height - gripInset - gripHeight, gripWidth, gripHeight]);
-  // The 44 pt pan target straddles the bottom edge. Keep it still while the
-  // card scales. Only its top 30 pt overlap the third-party app.
-  const handle = ui.pillTarget = add(ui.window, [x + (width - hitWidth) / 2,
-    y + height + hitOutside - hitHeight, hitWidth, hitHeight]);
-  handle.setHidden_(true);
-  handle.setBackgroundColor_(color("clearColor"));
-  handle.setIsAccessibilityElement_(true);
-  handle.setAccessibilityLabel_("小窗控制，上滑关闭，下滑全屏");
-  gesture(handle, pan, "pill");
+  // The two invisible targets sit above the remote app, inside the card.
+  ui.resizeTargets = ["resizeLeft", "resizeRight"].map(name => {
+    const target = add(card, [0, 0, 32, 32]);
+    target.setBackgroundColor_(color("clearColor"));
+    target.setUserInteractionEnabled_(true);
+    gesture(target, pan, name);
+    return target;
+  });
+  layoutResizeTargets();
 }
 
 // Stay on the phone's own display, even when an external screen is active.
@@ -225,5 +209,5 @@ function build() {
   makeCard();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.4.0 ready", W, H);
+  log("CornerFloat 0.5.0 ready", W, H);
 }

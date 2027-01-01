@@ -1,10 +1,10 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "从左右侧向内横拉或斜滑选应用。右侧短竖条可调不透明度。底部横条上拉居中缩小，松手关闭，下滑全屏。",
+  "description": "从屏幕左右边缘向内横拉或斜滑选应用。拖动小窗左下角或右下角等比缩放，点窗外关闭。右侧指示条随触发区高度伸缩，拉出时跟手，松手回弹。",
   "only": "bar",
   "prefs": [
     {
@@ -13,22 +13,22 @@
     },
     {
       "kind": "note",
-      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。滑回起点松手取消。"
+      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。拖动小窗任一下角调整大小，点窗外关闭。"
     },
     {
       "kind": "switch", "key": "showZones", "title": "显示底角触发区", "default": false
     },
     {
       "kind": "note",
-      "title": "蓝色标出两侧的起手范围，识别到拖动时变绿。位置和大小左右同步。"
+      "title": "蓝色标出两侧贴边的起手范围，识别到拖动时变绿。位置和大小左右同步。"
     },
     {
-      "kind": "slider", "key": "indicatorOpacity", "title": "右侧黑色短竖条不透明度（%）",
+      "kind": "slider", "key": "indicatorOpacity", "title": "右侧黑色指示条不透明度（%）",
       "min": 0, "max": 100, "step": 1, "default": 40
     },
     {
       "kind": "note",
-      "title": "短竖条跟随右侧触发区。0 隐藏指示，100 为纯黑。两侧都可以向内横拉，滑到图标上松手。"
+      "title": "黑条长度随触发区高度变化。从右侧向左拉时黑条跟着移动，松手回弹。0 隐藏，100 为纯黑。"
     },
     {
       "kind": "switch", "key": "compact", "title": "使用贴底小触发区预设", "default": false
@@ -51,7 +51,7 @@
     },
     {
       "kind": "note",
-      "title": "距底越大，位置越高。避开底部标签栏可先试距底 120、宽 36、高 80。扇形菜单随位置调整。请避开系统底部手势区域。"
+      "title": "距底越大，位置越高。避开底部标签栏可先试距底 120、宽 36、高 80。宽度从屏幕边缘向内计算。极小的触发区会向上避让底部圆角。"
     }
   ]
 }
