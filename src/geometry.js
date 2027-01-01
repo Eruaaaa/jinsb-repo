@@ -10,27 +10,44 @@ const Corner = (() => {
   ].map(([id, title, bundle]) => ({ id, title, bundle }));
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-  function fan(width, height, left, count = apps.length, compact = false) {
+  // Mirrors on the two sides. The controls use points measured from the
+  // bottom edge of the phone to the bottom edge of the trigger.
+  function setting(input, fallback, min, max) {
+    if ((typeof input !== "number" && typeof input !== "string") || String(input).trim() === "") return fallback;
+    const n = Number(input);
+    return Number.isFinite(n) ? clamp(Math.round(n), min, max) : fallback;
+  }
+
+  function fan(width, height, left, count = apps.length, compact = false, settings = {}) {
     const sign = left ? 1 : -1;
-    // Give the thumb room above the rounded corner. Stay away from the
-    // bottom centre, which belongs to the system Home gesture.
-    const zw = clamp(Math.round(width * 0.20), 64, 88);
-    const zh = compact ? 30 : clamp(Math.round(height * 0.067), 40, 64);
-    const side = 8, bottom = compact ? 6 : 12;
-    const zone = [left ? side : width - side - zw, height - bottom - zh, zw, zh];
-    // Move the fan inward too. Even from the inner edge of the hot area
-    // the two outer icons must still lie along inward, upward rays.
-    const origin = side + Math.round(zw * 0.75);
-    const x = left ? origin : width - origin, y = height - bottom - Math.round(zh * 0.75);
+    const side = 8;
+    const zw = compact ? clamp(Math.round(width * 0.20), 64, 88)
+                       : setting(settings.width, 88, 16, Math.min(120, Math.floor(width / 2) - 40));
+    const zh = compact ? 30 : setting(settings.height, 64, 20, 160);
+    const bottom = compact ? 6 : setting(settings.bottom, 12, 0, Math.min(800, height - zh - 56));
+    const top = height - bottom - zh;
+    const zone = [left ? side : width - side - zw, top, zw, zh];
     const radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
     const size = Math.min(44, Math.floor(radius * 0.241));
+
+    // Keep a diagonal path to the two outermost icons even when starting
+    // from the far corners of a wide or tall trigger.
+    const reach = radius * Math.sin(14 * Math.PI / 180);
+    const inset = (span, cross) => Math.min(Math.floor(span / 4), Math.floor(reach - 0.08 * (radius + cross) - 1));
+    const origin = side + zw - inset(zw, zh);
+    const x = left ? origin : width - origin;
+    const dy = inset(zh, zw);
+    // Flip only when a highlighted icon would enter the status area.
+    const vertical = top + dy >= 56 + radius + size * 0.6 ? 1 : -1;
+    const lowest = height - 34 - size * 0.6 + reach;
+    const y = vertical > 0 ? Math.min(top + dy, Math.floor(lowest)) : top + zh - dy;
     const points = [];
     const step = count === 1 ? 0 : Math.min(24, 62 / (count - 1));
     for (let i = 0; i < count; i++) {
       const theta = (45 + ((count - 1) / 2 - i) * step) * Math.PI / 180;
-      points.push([x + sign * radius * Math.cos(theta), y - radius * Math.sin(theta)]);
+      points.push([x + sign * radius * Math.cos(theta), y - vertical * radius * Math.sin(theta)]);
     }
-    return { sign, x, y, radius, points, size, zone };
+    return { sign, vertical, x, y, radius, points, size, zone };
   }
 
   function inside(f, x, y) {
@@ -38,10 +55,10 @@ const Corner = (() => {
     return x >= a && x <= a + w && y >= b && y <= b + h;
   }
 
-  // Require both an inward and an upward component. A near-vertical Home swipe
+  // Require motion both inward and toward the fan. A near-vertical Home swipe
   // or a horizontal Back swipe should never open a window.
   function intent(f, dx, dy) {
-    const u = dx * f.sign, v = -dy;
+    const u = dx * f.sign, v = -dy * f.vertical;
     if (u < -9 || v < -9) return -1;
     if (u * u + v * v < 12 * 12) return 0;
     if (u >= 2 && v >= 2 && Math.min(u, v) >= 0.08 * Math.max(u, v)) return 1;
@@ -50,7 +67,8 @@ const Corner = (() => {
 
   // A one-ring menu. Keep a small band of hysteresis between adjacent targets.
   function hit(f, x, y, previous = -1) {
-    const u = (x - f.x) * f.sign, v = f.y - y, d = Math.hypot(u, v);
+    if (inside(f, x, y)) return -1;
+    const u = (x - f.x) * f.sign, v = (f.y - y) * f.vertical, d = Math.hypot(u, v);
     if (u < 0 || v < 0 || d < f.radius - 43 || d > f.radius + 51) return -1;
     let result = -1, best = 1e6;
     for (let i = 0; i < f.points.length; i++) {
@@ -62,14 +80,14 @@ const Corner = (() => {
   }
 
   function card(w, h, x, y) {
-    const bar = 26, scale = Math.min(0.68, 350 / w, (h - 132) / h);
-    const width = scale * w, body = scale * h, height = bar + body;
+    const scale = Math.min(0.68, 350 / w, (h - 132) / h);
+    const width = scale * w, body = scale * h, height = body;
     const cx = x == null ? (w - width) / 2 : x;
     const cy = y == null ? (h - body) / 2 : y;
     const gripWidth = Math.round(clamp(width * 0.36, 82, 116));
-    const hitWidth = Math.min(158, width - 20);
+    const hitWidth = gripWidth + 28;
     return { x: clamp(cx, 8, w - width - 8), y: clamp(cy, 52, h - height - 36),
-      width, height, bar, body, scale, gripWidth, hitWidth, hitHeight: 44 };
+      width, height, body, scale, gripWidth, gripHeight: 5, gripInset: 8, hitWidth, hitHeight: 22 };
   }
 
   function pillAction(dx, dy, velocityY = 0) {

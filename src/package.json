@@ -1,10 +1,10 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "竖屏从左右底角斜滑选应用。底部横条上滑关闭、下滑全屏。切换前台应用后重新检查触发区，支持显示手势反馈。",
+  "description": "从屏幕两侧向内斜滑选应用。触发区可调距底位置、宽度和高度。小窗横条悬浮在应用内容上，上滑关闭、下滑全屏。",
   "only": "bar",
   "prefs": [
     {
@@ -13,21 +13,37 @@
     },
     {
       "kind": "note",
-      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。左右底角镜像，滑回角落松手取消。"
-    },
-    {
-      "kind": "switch", "key": "compact", "title": "缩小底角触发区", "default": false
-    },
-    {
-      "kind": "note",
-      "title": "默认使用加大的触发区。如果影响底部按钮，打开此选项可将热区收窄为贴底的横带。"
+      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。滑回起点松手取消。"
     },
     {
       "kind": "switch", "key": "showZones", "title": "显示底角触发区", "default": false
     },
     {
       "kind": "note",
-      "title": "蓝色标出起手范围，识别到拖动时变绿。测试后可关闭。更新插件后请重新注入。"
+      "title": "蓝色标出两侧的起手范围，识别到拖动时变绿。位置和大小左右同步。"
+    },
+    {
+      "kind": "switch", "key": "compact", "title": "使用贴底小触发区预设", "default": false
+    },
+    {
+      "kind": "note",
+      "title": "开启预设时固定距底 6 pt、高 30 pt。关闭预设即可使用下方三个滑杆。"
+    },
+    {
+      "kind": "slider", "key": "zoneBottom", "title": "距屏幕底边（pt）",
+      "min": 0, "max": 800, "step": 2, "default": 12
+    },
+    {
+      "kind": "slider", "key": "zoneWidth", "title": "触发区宽度（pt）",
+      "min": 16, "max": 120, "step": 2, "default": 88
+    },
+    {
+      "kind": "slider", "key": "zoneHeight", "title": "触发区高度（pt）",
+      "min": 20, "max": 160, "step": 2, "default": 64
+    },
+    {
+      "kind": "note",
+      "title": "距底越大，位置越高。避开底部标签栏可先试距底 120、宽 36、高 80。触发区会停在状态栏下方，顶部空间不足时请向内斜下滑。"
     }
   ]
 }

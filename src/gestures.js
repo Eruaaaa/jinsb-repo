@@ -48,7 +48,7 @@ function present(item, fan) {
   const id = ++generation;
   open = true;
   pinned = item.bundle;
-  transform(ui.card, 0.66, fan.f.sign * -W * 0.16, H * 0.16);
+  transform(ui.card, 0.66, fan.f.sign * -W * 0.16, clamp(fan.f.y - H / 2, -H * 0.16, H * 0.16));
   ui.spinner.startAnimating();
   animate(0.24, 2, () => {
     alpha(ui.backdrop, 1);
@@ -95,8 +95,7 @@ function dismiss(immediate = false, action = "outside") {
   if (generation !== id) return;
   const transition = () => {
     if (full) {
-      const scale = 1 / box.scale;
-      transform(ui.card, scale, 0, (scale - 1) * box.bar / 2);
+      transform(ui.card, 1 / box.scale);
     } else {
       const up = action === "close";
       alpha(ui.card, 0);
@@ -266,6 +265,7 @@ function refresh() {
   dismiss(true);
   displayChange++;
   if (on) installFans();
+  else ui.appSetting = null;
   if (syncVisibility(true) === false) restoreAfterTransition();
 }
 onPrefs(refresh);
