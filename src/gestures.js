@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// CornerFloat. Track a single corner and finger until the gesture ends.
+// A lock or Home callback can arrive between any two view updates.
+let interruption = 0;
+function clearInterruptedFrame() {
+  if (!ui || open || drag || closing) return;
+  alpha(ui.backdrop, 0);
+  alpha(ui.card, 0);
+  ui.spinner.stopAnimating();
+  for (const f of ui.fans || []) {
+    alpha(f.plate, 0);
+    transform(f.plate, 0.55);
+    for (const icon of f.icons) transform(icon, 1);
+    f.text.setText_("");
+    f.active = -1;
+  }
+}
+function highlight(fan, next) {
+  const previous = fan.active;
+  if (previous === next) return;
+  fan.active = next;
+  if (previous >= 0) transform(fan.icons[previous], 1);
+  if (next >= 0) {
+    transform(fan.icons[next], 1.19);
+    ui.haptic.impactOccurred();
+  }
+  fan.text.setText_(next < 0 ? "" : fan.items[next].title);
+}
+
+function hideFan(immediate) {
+  const d = drag;
+  drag = null;
+  if (!d || !d.shown) return;
+  const f = d.fan;
+  const finish = () => {
+    alpha(f.plate, 0);
+    transform(f.plate, 0.55);
+    alpha(ui.backdrop, 0);
+  };
+  if (immediate) finish(); else animate(0.14, 2, finish);
+  highlight(f, -1);
+}
+
+function setCard(x, y) {
+  box = Corner.card(W, H, x, y);
+  ui.card.call("setCenter:", [box.x + box.width / 2, box.y + box.height / 2]);
+}
+function present(item, fan) {
+  if (!on || isLocked || landscape || closing || open) return;
+  const id = ++generation;
+  open = true;
+  pinned = item.bundle;
+  setCard(null, null);
+  if (!open || id !== generation) return;
+  transform(ui.card, 0.66, fan.f.sign * -W * 0.16, H * 0.16);
+  ui.spinner.startAnimating();
+  animate(0.24, 2, () => {
+    alpha(ui.backdrop, 1);
+    transform(ui.card, 1);
+    alpha(ui.card, 1);
+  });
+  after(0.025, () => {
+    if (id === generation && open) beginHosting();
+  });
+}
+function dismiss(immediate = false) {
+  if (immediate) interruption++;
+  if (!ui) return;
+  hideFan(immediate);
+  if (!open && !closing) return;
+  if (closing && !immediate) return;
+  const id = ++generation;
+  closing = true;
+  open = false;
+  moving = null;
+  openId++;
+  endKeyboard();
+  const shrink = () => {
+    alpha(ui.card, 0);
+    transform(ui.card, 0.91, 0, 18);
+    alpha(ui.backdrop, 0);
+  };
+  const finish = () => {
+    if (generation !== id) return;
+    stopHosting();
+    ui.message.setHidden_(true);
+    ui.symbol.setHidden_(true);
+    ui.spinner.stopAnimating();
+    pinned = null;
+    closing = false;
+  };
+  if (immediate) { shrink(); finish(); }
+  else { animate(0.17, 2, shrink); after(0.19, finish); }
+}
+function cornerGesture(side, recognizer, state) {
+  if (open || closing || !on || landscape || isLocked) return;
+  if (state === 1 && !drag) {
+    drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false, rejected: false };
+  }
+  const d = drag;
+  if (!d || d.side !== side) return;
+  if (state > 3 || d.rejected) {
+    if (state >= 3) hideFan(false);
+    return;
+  }
+  const fan = d.fan;
+  if (!d.shown) {
+    const diff = recognizer.call("translationInView:", ui.window);
+    if (drag !== d) return;
+    const intent = Corner.intent(fan.f, diff[0], diff[1]);
+    if (intent !== 1) {
+      d.rejected = intent < 0;
+      if (state === 3) hideFan(true);
+      return;
+    }
+    d.shown = true;
+    ui.haptic.prepare();
+    animate(0.15, 2, () => {
+      alpha(ui.backdrop, 0.72);
+      alpha(fan.plate, 1);
+      transform(fan.plate, 1);
+    });
+  }
+  if (drag !== d) return;
+  const p = recognizer.call("locationInView:", ui.window);
+  const index = Corner.hit(fan.f, p[0], p[1], fan.active);
+  if (drag !== d) return;
+  if (state !== 3) return highlight(fan, index);
+  const item = fan.items[index], stamp = interruption;
+  hideFan(false);
+  if (stamp === interruption && item && item.bundle !== frontApp) present(item, fan);
+}
+
+function moveCard(recognizer, state) {
+  if (!open) return;
+  if (state === 1) moving = { x: box.x, y: box.y };
+  if (!moving) return;
+  const delta = recognizer.call("translationInView:", ui.window);
+  if (!moving || !open) return;
+  if (state > 3) setCard(moving.x, moving.y);
+  else setCard(moving.x + delta[0], moving.y + delta[1]);
+  if (state >= 3) {
+    moving = null;
+    if (hosted && hosted.keyboard) fitKeyboard();
+  }
+}
+
+// The gesture-target convention is adapted from PullOver Pro 1.1.2.
+// Only our recognizers have this prefix. Leave iOS's own actions alone.
+hook(TARGET, ACTION, (self, orig, g) => {
+  const stamp = interruption, name = g.name();
+  if (typeof name !== "string" || !name.startsWith("cornerfloat.")) return orig();
+  try {
+    if (!ui || !on) return;
+    const key = name.slice("cornerfloat.".length), state = g.state();
+    if (stamp !== interruption) return;
+    if (key === "right" || key === "left") cornerGesture(key, g, state);
+    else if (key === "move") moveCard(g, state);
+    else if (state === 3 && (key === "close" || key === "outside")) dismiss();
+  } catch (e) {
+    log("CornerFloat gesture error", String(e));
+    dismiss(true);
+  } finally {
+    if (stamp !== interruption) clearInterruptedFrame();
+  }
+});
+
+function syncVisibility() {
+  if (!ui) return;
+  isLocked = locked();
+  landscape = cls("UIApplication").sharedApplication().activeInterfaceOrientation() >= 3;
+  updateVisibility();
+}
+function updateVisibility() {
+  if (!ui) return;
+  const hide = !on || landscape || isLocked;
+  if (hide) dismiss(true);
+  ui.window.setHidden_(hide);
+}
+hook("SBLockStateAggregator", "_updateLockState", (self, orig) => {
+  orig();
+  isLocked = self.lockState() !== 0;
+  updateVisibility();
+});
+hook("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
+  orig();
+  landscape = to >= 3;
+  updateVisibility();
+});
+hook("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coordinator, context) => {
+  orig();
+  if (!open && !drag) return;
+  const mode = s => has(s, "unlockedEnvironmentMode") ? s.unlockedEnvironmentMode() : 0;
+  const to = mode(context.toLayoutState()), from = mode(context.fromLayoutState());
+  if (to === 1 || (from > 1 && to > 1 && from !== to)) dismiss(true);
+});
+hook("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
+  orig();
+  const next = has(display, "bundleIdentifier") ? display.bundleIdentifier() : null;
+  const changed = next !== frontApp;
+  frontApp = next;
+  if (changed || !next) dismiss(true);
+});
+hook("SBControlCenterController", "_willPresent", (self, orig) => { dismiss(true); orig(); });
+hook("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { dismiss(true); orig(); });
+hook("SBApplication", "_didExitWithContext:", (self, orig) => {
+  orig();
+  if (open && self.bundleIdentifier() === pinned) dismiss(true);
+});
+function refresh() {
+  if (!ui) return build();
+  dismiss(true);
+  if (on) installFans();
+  syncVisibility();
+}
+onPrefs(refresh);
+onSwitch(value => { on = !!value; refresh(); });
+after(1, build);

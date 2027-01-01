@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f7f3">
+<title>Eruaaaa 的 jinsb 插件源</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f3;color:#142e29;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:610px;padding:clamp(40px,10vh,100px) 24px;margin:auto}
+header,article,footer,.mark{display:flex;align-items:center;gap:14px}
+header{font-weight:650;letter-spacing:-.02em}
+.mark{background:#0b6254;display:grid;place-items:center;width:46px;height:46px;border-radius:14px;flex:none}
+h1{font-size:clamp(30px,6vw,45px);letter-spacing:-.035em;margin:30px 0 12px;line-height:1.2}
+p{color:#4f6860;margin:0}
+input,button{display:block;width:100%;border-radius:14px;height:52px;font:inherit}
+input{margin:24px 0 10px;background:#fff;color:#17483f;font:clamp(11px,2.85vw,15px) ui-monospace,Consolas,monospace;letter-spacing:-.03em;border:1px solid #cadbd6;padding:0 12px}
+button{background:#106251;color:#fff;font-weight:600;border:0;cursor:pointer}
+button:active{background:#0a493f}button:focus-visible,a:focus-visible{outline:3px solid #6fb0a0;outline-offset:3px}
+article{margin:36px 0 13px;border-top:1px solid #cbdad4;padding-top:24px;justify-content:space-between}
+h2{font-size:19px;margin:0}article span{color:#46665c;font-size:14px}
+footer{margin-top:36px;gap:24px;flex-wrap:wrap;font-size:14px}
+a{color:#116251;text-underline-offset:4px}
+small{display:block;color:#627970;margin-top:11px}
+</style>
+</head>
+<body>
+<main>
+<header><span class="mark"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 36 36" fill="none"><path stroke="#e5f7d4" stroke-linecap="round" stroke-width="3" d="M7 27A20 20 0 0 1 27 7M14 27A13 13 0 0 1 27 14"/><circle cx="25" cy="25" r="4" fill="#d5f499"/></svg></span>Eruaaaa / jinsb</header>
+<h1>添加插件源</h1>
+<p>复制下方地址，打开 jinsb 的 <b>Sources</b>，添加新源并粘贴地址，刷新后选择插件。</p>
+<input readonly aria-label="插件源地址" id="url" value="https://eruaaaa.github.io/jinsb-repo/repo.json">
+<button id="copy" aria-live="polite">复制源地址</button>
+<article><h2>角落小窗 · CornerFloat</h2><span id="version"></span></article>
+<p>从左下角或右下角斜向内滑，在图标上松手打开应用小窗。拖动顶栏移动，点窗外关闭。</p>
+<small>适用于直板 iPhone 竖屏，首版待真机验证。</small>
+<footer><a href="repo.json">查看清单</a><a href="https://github.com/Eruaaaa/jinsb-repo">GitHub 源码</a><a href="https://github.com/Eruaaaa/jinsb-repo/blob/main/LICENSE">GPL-3.0</a></footer>
+</main>
+<script>
+const field=document.getElementById('url'), btn=document.getElementById('copy');
+field.onclick=()=>field.select();
+btn.onclick=async()=>{
+  try{await navigator.clipboard.writeText(field.value);btn.textContent='已复制，去 jinsb 添加';}
+  catch{field.focus();field.select();field.setSelectionRange(0,field.value.length);btn.textContent='地址已选中，请手动复制';}
+};
+fetch('repo.json').then(r=>r.json()).then(repo=>{
+  const entry=repo.packages.find(p=>p.id==='local.cornerfloat');
+  if(entry) document.getElementById('version').textContent='v'+entry.version;
+}).catch(()=>{});
+</script>
+</body>
+</html>

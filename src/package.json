@@ -1,0 +1,19 @@
+{
+  "id": "local.cornerfloat",
+  "name": "角落小窗 · CornerFloat",
+  "version": "0.1.0",
+  "author": "CornerFloat / c1d3r / Jond_ie",
+  "section": "System",
+  "description": "竖屏下从任一底角斜向内滑，滑到图标后松手打开小窗。拖动顶栏移动，点空白或 × 关闭。",
+  "only": "bar",
+  "prefs": [
+    {
+      "kind": "text", "key": "apps", "title": "快捷应用（按顺序，最多 5 个）",
+      "default": "com.apple.MobileSMS, com.apple.mobilenotes, com.apple.mobilecal, com.apple.mobiletimer, com.apple.calculator"
+    },
+    {
+      "kind": "note",
+      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。左右底角镜像，滑回角落松手取消。"
+    }
+  ]
+}
