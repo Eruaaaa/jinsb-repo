@@ -6,6 +6,7 @@ function clearInterruptedFrame() {
   if (!ui || open || drag || closing || editor) return;
   alpha(ui.backdrop, 0);
   alpha(ui.card, 0);
+  alpha(ui.resizeRight, 0);
   alpha(ui.pillTarget, 0);
   ui.spinner.stopAnimating();
   if (ui.indicator) transform(ui.indicator, 1);
@@ -98,6 +99,7 @@ function present(item, fan) {
   open = true;
   pinned = item.bundle;
   liveBox = Corner.card(W, H, undefined, undefined, lastScale);
+  ui.resizeArc.setHidden_(false);
   layoutResizeTargets();
   layoutGrip();
   if (generation !== id || !open) return;
@@ -110,6 +112,7 @@ function present(item, fan) {
   });
   // Keep the external control independent of the card's opening animation.
   if (id !== generation || !open) return;
+  alpha(ui.resizeRight, 1);
   alpha(ui.pillTarget, 1);
   after(0.025, () => {
     if (id === generation && open) beginHosting();
@@ -148,6 +151,8 @@ function dismiss(immediate = false, action = "outside") {
   open = false;
   resizing = pill = null;
   openId++;
+  alpha(ui.resizeRight, 0);
+  if (full) ui.resizeArc.setHidden_(true);
   const transition = () => {
     if (full) transform(ui.card, 1 / box.scale);
     else {

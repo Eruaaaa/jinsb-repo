@@ -182,10 +182,37 @@ function installFans() {
 
 function layoutResizeTargets() {
   const factor = box.scale / liveBox.scale;
-  const width = 32 * factor, height = Corner.resizeHeight(liveBox) * factor;
-  ui.resizeTargets.forEach((target, i) => {
-    pointFrame(target, [i ? box.width - width : 0, box.height - height, width, height]);
-  });
+  const height = Corner.resizeHeight(liveBox) * factor;
+  pointFrame(ui.resizeLeft, [0, box.height - height, 32 * factor, height]);
+  // The recognizer keeps the finger until release. Only the next gesture
+  // needs a new screen-space target, so there is no extra call per frame.
+  pointFrame(ui.resizeRight, Corner.resizeHandle(liveBox).hit);
+}
+
+// Build the stroke once in the card's coordinate system. Short round-ended
+// chords share a shadow and follow the card's transform throughout a drag.
+function makeResizeArc(card, handle) {
+  const { arc: [cx, cy, radius], stroke, start, end } = handle;
+  const pad = radius + stroke;
+  const arc = add(card, [cx - box.x - pad, cy - box.y - pad, 2 * pad, 2 * pad]);
+  arc.setUserInteractionEnabled_(false);
+  arc.setBackgroundColor_(color("clearColor"));
+  arc.setClipsToBounds_(false);
+  const layer = arc.layer();
+  layer.call("setShadowOpacity:", 0.5);
+  layer.call("setShadowRadius:", 2);
+  layer.call("setShadowOffset:", [0, 1]);
+  const count = 10, rad = Math.PI / 180, step = (end - start) * rad / count;
+  const length = 2 * radius * Math.sin(step / 2) + stroke;
+  const offset = radius * Math.cos(step / 2), white = color("whiteColor");
+  for (let i = 0; i < count; i++) {
+    const angle = start * rad + step * (i + 0.5), c = Math.cos(angle), s = Math.sin(angle);
+    const line = add(arc, [pad + offset * c - length / 2, pad + offset * s - stroke / 2, length, stroke]);
+    line.setBackgroundColor_(white);
+    line.layer().call("setCornerRadius:", stroke / 2);
+    line.call("setTransform:", [-s, c, -c, -s, 0, 0]);
+  }
+  return arc;
 }
 
 // Render the mark ourselves. A system pill can initialize successfully
@@ -239,11 +266,14 @@ function makeCard() {
   box = liveBox = Corner.card(W, H);
   const { x, y, width, height, body } = box;
   const card = ui.card = add(ui.window, [x, y, width, height]);
-  card.setBackgroundColor_(color("systemBackgroundColor"));
-  rounded(card, 23);
+  // Clip only the app. The white arc extends past its rounded edge.
+  const handle = Corner.resizeHandle(box);
+  card.setBackgroundColor_(color("clearColor"));
+  card.setClipsToBounds_(false);
   alpha(card, 0);
   const content = ui.content = add(card, [0, 0, width, body]);
-  content.setClipsToBounds_(true);
+  content.setBackgroundColor_(color("systemBackgroundColor"));
+  rounded(content, handle.corner);
   ui.spinner = make("UIActivityIndicatorView").call("initWithActivityIndicatorStyle:", 101);
   content.addSubview_(ui.spinner);
   ui.spinner.call("setCenter:", [width / 2, body / 2]);
@@ -256,14 +286,19 @@ function makeCard() {
   ui.message.setNumberOfLines_(0);
   ui.message.setHidden_(true);
 
-  // The two invisible targets sit above the remote app, inside the card.
-  ui.resizeTargets = ["resizeLeft", "resizeRight"].map(name => {
-    const target = add(card, [0, 0, 32, 32]);
+  ui.resizeArc = makeResizeArc(card, handle);
+  ui.resizeLeft = add(card, [0, 0, 32, 32]);
+  // UIKit checks the parent's bounds before testing its children. Mount
+  // the right target on the window to accept touches outside the card.
+  ui.resizeRight = add(ui.window, handle.hit);
+  alpha(ui.resizeRight, 0);
+  for (const name of ["resizeLeft", "resizeRight"]) {
+    const target = ui[name];
     target.setBackgroundColor_(color("clearColor"));
     target.setUserInteractionEnabled_(true);
+    target.setAccessibilityLabel_("拖动调整小窗大小");
     gesture(target, pan, name);
-    return target;
-  });
+  }
   layoutResizeTargets();
 }
 
@@ -320,5 +355,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.8.0 ready", W, H);
+  log("CornerFloat 0.8.1 ready", W, H);
 }

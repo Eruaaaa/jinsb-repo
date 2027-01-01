@@ -210,6 +210,19 @@ const Corner = (() => {
   // above their bottom safe area stay within reach.
   const resizeHeight = frame => Math.min(30, 42 * frame.scale);
 
+  // The corner is drawn on the card, but the pan starts in a separate
+  // screen-space target so the portion outside the rounded corner is usable.
+  function resizeHandle(frame) {
+    const right = frame.x + frame.width, bottom = frame.y + frame.height;
+    const inside = resizeHeight(frame), outside = Math.min(28, frame.x - 2);
+    const scale = frame.scale / 0.68, corner = 23 * scale;
+    return {
+      hit: [right - 32, bottom - inside, 32 + outside, inside + 28],
+      arc: [right - corner, bottom - corner, corner + 7 * scale],
+      stroke: 4 * scale, start: 18, end: 72, corner
+    };
+  }
+
   // Both frames are in screen coordinates. All touchable space is below
   // the card, leaving its two corners and the app content unobstructed.
   function grip(frame) {
@@ -239,6 +252,6 @@ const Corner = (() => {
     return { scale: 1 + 0.2 * amount / (amount + 74), offsetY: amount * 0.32 };
   }
 
-  return { apps, maxFavorites: 10, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight,
+  return { apps, maxFavorites: 10, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight, resizeHandle,
     grip, pillAction, pillFeedback };
 })();
