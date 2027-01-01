@@ -3,7 +3,7 @@
 // A lock or Home callback can arrive between any two view updates.
 let interruption = 0;
 function clearInterruptedFrame() {
-  if (!ui || open || drag || closing) return;
+  if (!ui || open || drag || closing || editor) return;
   alpha(ui.backdrop, 0);
   alpha(ui.card, 0);
   ui.spinner.stopAnimating();
@@ -112,6 +112,7 @@ function present(item, fan) {
 function dismiss(immediate = false) {
   if (immediate) interruption++;
   if (!ui) return;
+  closePicker();
   hideFan(immediate);
   if (!open && !(closing && immediate)) return;
   const id = ++generation;
@@ -132,6 +133,7 @@ function dismiss(immediate = false) {
     ui.spinner.stopAnimating();
     pinned = null;
     closing = false;
+    queueRecents();
   };
   if (immediate) transition(); else animate(0.17, 2, transition);
   if (generation !== id) return;
@@ -143,6 +145,9 @@ function dismiss(immediate = false) {
 function cornerGesture(side, recognizer, state) {
   if (open || closing || !on || landscape || isLocked) return;
   if (state === 1 && !drag) {
+    const stamp = interruption;
+    updateRecentApps();
+    if (stamp !== interruption || drag || editor || ui.loadingRecents) return;
     drag = { side, fan: ui.fans[side === "left" ? 0 : 1], shown: false };
     if (ui.showZones) drag.fan.edge.setBackgroundColor_(ui.activeColor);
   }
@@ -209,7 +214,12 @@ hook(TARGET, ACTION, (self, orig, g) => {
     if (!ui || !on) return;
     const key = name.slice("cornerfloat.".length);
     if (stamp !== interruption) return;
-    if (key === "right" || key === "left") cornerGesture(key, g, state);
+    if (editor) {
+      if (state === 3) pickerAction(key);
+      return;
+    }
+    if ((key === "editLeft" || key === "editRight") && state === 1) openPicker();
+    else if (key === "right" || key === "left") cornerGesture(key, g, state);
     else if (key === "resizeLeft" || key === "resizeRight") resizeGesture(key, g, state);
     else if (state === 3 && key === "outside" && !resizing) dismiss();
   } catch (e) {
@@ -251,7 +261,7 @@ hook("SBLockStateAggregator", "_updateLockState", (self, orig) => {
   orig();
   isLocked = !!locked();
   updateVisibility();
-  if (!isLocked) restoreAfterTransition();
+  if (!isLocked) { queueRecents(); restoreAfterTransition(); }
 });
 hook("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
   orig();
@@ -261,7 +271,8 @@ hook("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:
 });
 hook("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coordinator, context) => {
   orig();
-  if (!open && !drag && !closing) return;
+  queueRecents();
+  if (!open && !drag && !closing && !editor) return;
   const mode = s => has(s, "unlockedEnvironmentMode") ? s.unlockedEnvironmentMode() : 0;
   const to = mode(context.toLayoutState()), from = mode(context.fromLayoutState());
   if (to === 1 || (from > 1 && to > 1 && from !== to)) dismiss(true);
@@ -272,6 +283,7 @@ hook("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   const changed = next !== frontApp;
   frontApp = next;
   if (changed) dismiss(true);
+  queueRecents();
   restoreAfterTransition();
 });
 hook("SBControlCenterController", "_willPresent", (self, orig) => { dismiss(true); orig(); });
@@ -279,6 +291,7 @@ hook("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUse
 hook("SBApplication", "_didExitWithContext:", (self, orig) => {
   orig();
   if ((open || closing) && self.bundleIdentifier() === pinned) dismiss(true);
+  queueRecents();
 });
 function refresh() {
   if (!ui) return build();

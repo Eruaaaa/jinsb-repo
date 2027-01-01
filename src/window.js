@@ -9,6 +9,7 @@ function gesture(view, kind, name) {
   g.setName_("cornerfloat." + name);
   if (kind === pan) g.setMaximumNumberOfTouches_(1);
   view.addGestureRecognizer_(g);
+  return g;
 }
 function add(parent, frame, kind = "UIView") {
   const v = make(kind).call("initWithFrame:", frame);
@@ -30,21 +31,24 @@ function label(parent, frame, size, value, ink = "labelColor") {
   return v;
 }
 
-function makeFan(f, items) {
-  const R = f.radius + 44, d = 2 * R, size = f.size;
+function makeFan(f) {
+  // Reuse the same views across foreground changes and picker saves.
+  const R = f.radius + 110, d = 2 * R, size = f.size;
   const plate = add(ui.window, [f.x - R, f.y - R, d, d]);
   plate.setUserInteractionEnabled_(false);
   plate.setBackgroundColor_(color("clearColor"));
   alpha(plate, 0);
   transform(plate, 0.55);
-  const icons = items.map(item => {
+  const images = [];
+  const icons = Array.from({ length: 10 }, () => {
     const tile = add(plate, [0, 0, size, size]);
     const layer = tile.layer();
     layer.call("setShadowOpacity:", 0.28);
     layer.call("setShadowRadius:", 6);
     layer.call("setShadowOffset:", [0, 3]);
     const image = add(tile, [0, 0, size, size], "UIImageView");
-    image.setImage_(item.image || cls("UIImage").call("systemImageNamed:", "app"));
+    images.push(image);
+    tile.setHidden_(true);
     rounded(image, size * 0.235);
     return tile;
   });
@@ -52,16 +56,23 @@ function makeFan(f, items) {
   text.setBackgroundColor_(shade(0.64));
   rounded(text, 14);
   text.setHidden_(true);
-  return { f, plate, icons, text, items, active: -1 };
+  return { f, plate, icons, images, text, items: [], active: -1, R };
 }
 
 // As the trigger moves the fan can rotate, so update individual centres too.
-function placeFan(fan, f) {
-  const R = f.radius + 44;
+function placeFan(fan, f, items) {
+  const R = fan.R;
   const local = ([x, y]) => [R + x - f.x, R + y - f.y];
   fan.f = f;
   fan.plate.call("setCenter:", [f.x, f.y]);
-  fan.icons.forEach((tile, i) => tile.call("setCenter:", local(f.points[i])));
+  fan.icons.forEach((tile, i) => {
+    const item = items[i], prior = fan.items[i];
+    if (!!item !== !!prior) tile.setHidden_(!item);
+    if (!item) return;
+    if (item !== prior) fan.images[i].setImage_(appImage(item));
+    tile.call("setCenter:", local(f.points[i]));
+  });
+  fan.items = items;
   fan.text.call("setCenter:", local(f.label));
 }
 
@@ -75,6 +86,9 @@ function layoutEdges() {
       ui.window.call("insertSubview:belowSubview:", edge, ui.backdrop);
       ui.edges.push(edge);
       gesture(edge, pan, i ? "right" : "left");
+      const hold = gesture(edge, "UILongPressGestureRecognizer", i ? "editRight" : "editLeft");
+      hold.call("setMinimumPressDuration:", 0.5);
+      hold.call("setAllowableMovement:", 9);
     } else pointFrame(edge, fan.f.zone);
     // Keep the screen-facing edge straight and round the two inner corners.
     const layer = edge.layer();
@@ -97,19 +111,44 @@ function layoutEdges() {
   });
 }
 
+function arrangeMenus(recent) {
+  const items = ui.fixed.concat(recent);
+  const layouts = [true, false].map(left =>
+    Corner.fan(W, H, left, ui.fixed.length, ui.compact, ui.settings, recent.length));
+  if (!ui.fans) ui.fans = layouts.map(makeFan);
+  ui.fans.forEach((fan, i) => placeFan(fan, layouts[i], items));
+  ui.recent = recent;
+}
+
+let menuRevision = 0;
+function updateRecentApps() {
+  if (!ui || !ui.recentsDirty || !on || isLocked || landscape || open || drag || editor || closing || ui.loadingRecents) return;
+  ui.loadingRecents = true;
+  try {
+    const revision = menuRevision;
+    const recent = recentApps(ui.fixed, ui.recent);
+    if (revision !== menuRevision || drag || editor || !on || isLocked || landscape) return;
+    ui.recentsDirty = false;
+    if (recent.length === ui.recent.length && recent.every((a,i) => a === ui.recent[i])) return;
+    arrangeMenus(recent);
+  } finally { ui.loadingRecents = false; }
+}
+function queueRecents() {
+  if (!ui || !ui.fans) return;
+  ui.recentsDirty = true;
+  const revision = ++menuRevision;
+  after(0.28, () => { if (revision === menuRevision) updateRecentApps(); });
+}
+
 function installFans() {
-  const appSetting = String(pref("apps") || "");
-  const reuse = ui.fans && ui.appSetting === appSetting;
-  const items = reuse ? ui.fans[0].items : applicationList();
-  const compact = !!pref("compact");
-  const settings = { bottom: pref("zoneBottom"), width: pref("zoneWidth"), height: pref("zoneHeight") };
-  const layouts = [true, false].map(left => Corner.fan(W, H, left, items.length, compact, settings));
-  if (!reuse) {
-    if (ui.fans) for (const fan of ui.fans) fan.plate.removeFromSuperview();
-    ui.fans = layouts.map(f => makeFan(f, items));
-    ui.appSetting = appSetting;
-  }
-  ui.fans.forEach((fan, i) => placeFan(fan, layouts[i]));
+  menuRevision++;
+  const appSetting = manualApps();
+  if (!ui.fixed || ui.appSetting !== appSetting) ui.fixed = favoriteApps(appSetting);
+  ui.appSetting = appSetting;
+  ui.compact = !!pref("compact");
+  ui.settings = { bottom: pref("zoneBottom"), width: pref("zoneWidth"), height: pref("zoneHeight") };
+  arrangeMenus(recentApps(ui.fixed, ui.recent || []));
+  ui.recentsDirty = false;
   ui.indicatorOpacity = Corner.opacity(pref("indicatorOpacity"));
   ui.indicatorColor = shade(ui.indicatorOpacity);
   ui.showZones = !!pref("showZones");
@@ -207,7 +246,9 @@ function build() {
   alpha(ui.backdrop, 0);
   gesture(ui.backdrop, tap, "outside");
   makeCard();
+  frontApp = initialFrontApp();
+  loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.5.0 ready", W, H);
+  log("CornerFloat 0.6.0 ready", W, H);
 }

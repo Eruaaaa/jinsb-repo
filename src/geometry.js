@@ -24,7 +24,7 @@ const Corner = (() => {
     return radius - Math.sqrt(Math.max(0, (radius - 2) ** 2 - along ** 2));
   }
 
-  function fan(width, height, left, count = apps.length, compact = false, settings = {}) {
+  function fan(width, height, left, count = apps.length, compact = false, settings = {}, outerCount = 0) {
     const sign = left ? 1 : -1;
     const zw = compact ? clamp(Math.round(width * 0.20), 64, 88)
                        : setting(settings.width, 88, 16, Math.min(120, Math.floor(width / 2) - 40));
@@ -48,20 +48,31 @@ const Corner = (() => {
                             height - 34 - margin + radius * Math.sin(8 * rad));
     const vertical = anchor >= height / 2 ? 1 : -1;
     const room = vertical > 0 ? height - 34 - y : y - 56;
-    const limit = Math.asin(clamp((margin - room) / radius, -1, 1)) / rad;
-    const low = Math.max(limit, -9.5 * (count - 1));
-    const step = count > 1 ? Math.min(19, (76 - low) / (count - 1)) : 0;
+    // Keep favourites in the same places regardless of which recent apps
+    // are available. Each ring has its own limit near the top and bottom.
+    const outerRadius = outerCount ? Math.min(radius + Math.round(size * 1.5), width - (zw - inset) - margin) : radius;
     const points = [];
-    for (let i = 0; i < count; i++) {
-      const angle = (low + (count - 1 - i) * step) * rad;
-      points.push([x + sign * radius * Math.cos(angle), y - vertical * radius * Math.sin(angle)]);
+    let reverse = 0.30;
+    function ring(r, n) {
+      const limit = Math.asin(clamp((margin - room) / r, -1, 1)) / rad;
+      const low = Math.max(limit, -9.5 * (n - 1));
+      const step = n > 1 ? Math.min(19, (76 - low) / (n - 1)) : 0;
+      for (let i = 0; i < n; i++) {
+        const angle = (low + (n - 1 - i) * step) * rad;
+        points.push([x + sign * r * Math.cos(angle), y - vertical * r * Math.sin(angle)]);
+      }
+      // Accept a drag from the far corner of a tall hot area back to the
+      // lowest icon on either arc, even if the arcs have different counts.
+      const last = points[points.length - 1];
+      const rise = (last[1] - anchor) * vertical + zh / 2;
+      reverse = Math.max(reverse, rise / (Math.abs(last[0] - x) - inset) + 0.02);
+      return { low, step };
     }
+    const { low, step } = ring(radius, count);
+    if (outerCount) ring(outerRadius, outerCount);
     const tilt = (low + (count - 1) * step / 2) * rad;
     const label = [x + sign * radius * 0.39, clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
-    // The farthest start in a tall zone has the steepest path back to the last icon.
-    const last = points[count - 1];
-    const reverse = Math.max(0.30, ((last[1] - anchor) * vertical + zh / 2) / (Math.abs(last[0] - x) - inset) + 0.02);
-    return { sign, vertical, x, y, radius, points, size, zone, label, low, step, reverse, corner, bottom };
+    return { sign, vertical, x, y, radius, outerRadius, points, size, zone, label, low, step, reverse, corner, bottom };
   }
 
   // Position within the right trigger. The mark never receives touches.
@@ -71,7 +82,7 @@ const Corner = (() => {
     // Trim the bottom near the glass curve to keep the mark on screen.
     const clearance = cornerClearance(f.corner, Math.min(22, w - 5));
     const pad = clamp(Math.ceil(clearance) - f.bottom, 2, h / 2);
-    const gap = clamp(Math.ceil(cornerClearance(f.corner, f.bottom + pad)), 3, w - 5);
+    const gap = clamp(Math.ceil(cornerClearance(f.corner, f.bottom + pad)), 11, w - 5);
     return [w - gap - 3, 2, 3, h - 2 - pad];
   }
 
@@ -97,11 +108,11 @@ const Corner = (() => {
     return Math.max(u, Math.abs(v)) > 30 ? -1 : 0;
   }
 
-  // A one-ring menu. Keep a small band of hysteresis between adjacent targets.
+  // Compare all visible icons together, with slight hysteresis at the midpoint.
   function hit(f, x, y, previous = -1) {
     if (inside(f, x, y)) return -1;
     const u = (x - f.x) * f.sign, v = (f.y - y) * f.vertical, d = Math.hypot(u, v);
-    if (u < 0 || d < f.radius - 43 || d > f.radius + 51) return -1;
+    if (u < 0 || d < f.radius - 43 || d > f.outerRadius + 51) return -1;
     let result = -1, best = 1e6;
     for (let i = 0; i < f.points.length; i++) {
       const p = f.points[i], distance = Math.hypot(p[0] - x, p[1] - y);
@@ -129,12 +140,8 @@ const Corner = (() => {
     if (!Number.isFinite(travel) || !travel) return start;
     const horizontal = (left ? -dx : dx) / w, vertical = dy / h;
     const delta = (horizontal * Math.abs(dx) + vertical * Math.abs(dy)) / travel;
-    const anchorX = left ? start.x + start.width : start.x;
-    const max = Math.min(((left ? anchorX : w - anchorX) - 8) / w, (h - start.y - 36) / h);
-    const size = card(w, h, undefined, undefined, Math.min(max, start.scale + delta));
-    size.x = left ? anchorX - size.width : anchorX;
-    size.y = start.y;
-    return size;
+    // The opposite edge moves by the same amount around the screen centre.
+    return card(w, h, undefined, undefined, start.scale + 2 * delta);
   }
 
   // Shrink the touch area vertically with small apps so that controls just

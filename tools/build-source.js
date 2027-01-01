@@ -9,7 +9,7 @@ const json = o => JSON.stringify(o, null, 2) + "\n";
 
 function source() {
   const { prefs, ...entry } = JSON.parse(read("src/package.json"));
-  const modules = ["geometry", "common", "host", "window", "gestures"];
+  const modules = ["geometry", "common", "host", "window", "picker", "gestures"];
   const script = modules.map(name => read("src/" + name + ".js")).join("\n");
   new Script(script, { filename: "CornerFloat.js" });
   const out = path.join(root, "public");

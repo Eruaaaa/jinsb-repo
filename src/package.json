@@ -1,19 +1,19 @@
 {
   "id": "local.cornerfloat",
   "name": "角落小窗 · CornerFloat",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "CornerFloat / c1d3r / Jond_ie",
   "section": "System",
-  "description": "从屏幕左右边缘向内横拉或斜滑选应用。拖动小窗左下角或右下角等比缩放，点窗外关闭。右侧指示条随触发区高度伸缩，拉出时跟手，松手回弹。",
+  "description": "长按任一侧触发区，按图标选择快捷应用。向内滑出双圈菜单，内圈是快捷应用，外圈是后台应用。拖动小窗任一底角居中缩放，点窗外关闭。",
   "only": "bar",
   "prefs": [
     {
-      "kind": "text", "key": "apps", "title": "快捷应用（按顺序，最多 5 个）",
-      "default": "com.apple.MobileSMS, com.apple.mobilenotes, com.apple.mobilecal, com.apple.mobiletimer, com.apple.calculator"
+      "kind": "note",
+      "title": "在屏幕任一侧的触发区长按半秒，点图标选择 1 到 5 个快捷应用，点「完成」保存。轻点已选图标可以移除。"
     },
     {
       "kind": "note",
-      "title": "用逗号分隔桌面应用名或 Bundle ID。留空恢复默认。拖动小窗任一下角调整大小，点窗外关闭。"
+      "title": "向内滑动选应用。内圈为快捷应用，外圈按多任务顺序显示最近的后台应用，最多 5 个。拖动小窗底角居中缩放，点窗外关闭。"
     },
     {
       "kind": "switch", "key": "showZones", "title": "显示底角触发区", "default": false
@@ -52,6 +52,13 @@
     {
       "kind": "note",
       "title": "距底越大，位置越高。避开底部标签栏可先试距底 120、宽 36、高 80。宽度从屏幕边缘向内计算。极小的触发区会向上避让底部圆角。"
+    },
+    {
+      "kind": "text", "key": "apps", "title": "手动设置快捷应用（可选）", "default": ""
+    },
+    {
+      "kind": "note",
+      "title": "旧设置仍可用。手动修改时用逗号分隔应用名或 Bundle ID，会覆盖图标选择。平时可直接长按触发区选应用。"
     }
   ]
 }
