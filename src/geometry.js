@@ -105,7 +105,6 @@ const Corner = (() => {
     // are available. Each ring has its own limit near the top and bottom.
     const outerRadius = outerCount ? Math.min(radius + gap, width - (zw - inset) - margin) : radius;
     const points = [];
-    let reverse = 0.30;
     function ring(r, n, arc, centre = 0) {
       const limit = Math.asin(clamp((margin - room) / r, -1, 1)) / rad;
       // Divide the available arc evenly, including both endpoints.
@@ -117,11 +116,6 @@ const Corner = (() => {
         const angle = (low + (n - 1 - i) * step) * rad;
         points.push([x + sign * r * Math.cos(angle), y - vertical * r * Math.sin(angle)]);
       }
-      // Accept a drag from the far corner of a tall hot area back to the
-      // lowest icon on either arc, even if the arcs have different counts.
-      const last = points[points.length - 1];
-      const rise = (last[1] - anchor) * vertical + zh / 2;
-      reverse = Math.max(reverse, rise / (Math.abs(last[0] - x) - inset) + 0.02);
       return { low, step, start, end };
     }
     const inner = ring(radius, count, span), { low, step } = inner;
@@ -158,7 +152,7 @@ const Corner = (() => {
     const crossing = distance < 100 && count < 5
       ? Math.sqrt(Math.max((radius * 0.47) ** 2, radius ** 2 - (anchor - y) ** 2)) : null;
     return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, labelWidth,
-      low, step, reverse, corner, bottom, hitRadius, crossing, slope, inner, outer };
+      low, step, corner, bottom, hitRadius, crossing, slope, inner, outer };
   }
 
   // Position within the right trigger. The mark never receives touches.
@@ -184,14 +178,14 @@ const Corner = (() => {
     return x >= a && x <= a + w && y >= b && y <= b + h;
   }
 
-  // Horizontal pulls work on either edge. Allow a little vertical drift
-  // toward the nearer edge, and more when the arc spans both directions.
+  // The fan can face up or down to fit the display. Either way the same
+  // inward motion opens it, including a diagonal away from the fan.
   function intent(f, dx, dy) {
-    const u = dx * f.sign, v = -dy * f.vertical;
-    if (u < -9) return -1;
-    if (u * u + v * v < 12 * 12) return 0;
-    if (u >= 2 && u >= f.slope * Math.abs(v) && v >= -Math.max(8, u * f.reverse)) return 1;
-    return Math.max(u, Math.abs(v)) > 30 ? -1 : 0;
+    const inward = dx * f.sign, vertical = Math.abs(dy);
+    if (inward < -9) return -1;
+    if (inward * inward + vertical * vertical < 12 * 12) return 0;
+    if (inward >= Math.max(2, f.slope * vertical)) return 1;
+    return Math.max(inward, vertical) > 30 ? -1 : 0;
   }
 
   // Direct taps in the preview and the scripted demo have no drag history.

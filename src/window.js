@@ -370,5 +370,5 @@ function build() {
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.9.1 ready", W, H);
+  log("CornerFloat 0.9.2 ready", W, H);
 }
