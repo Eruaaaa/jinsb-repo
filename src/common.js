@@ -14,7 +14,7 @@ let on = true, open = false, landscape = false, isLocked = false;
 let pinned = null, frontApp = null, hosted = null, openId = 0;
 let drag = null, generation = 0, closing = false;
 // box is the immutable hosting frame. liveBox includes the card transform.
-let liveBox = null, resizing = null, lastScale = null;
+let liveBox = null, resizing = null, lastScale = null, pill = null;
 const pointFrame = (view, rect) => view.call("setFrame:", rect);
 const alpha = (view, n) => view.call("setAlpha:", n);
 const transform = (v, k, dx = 0, dy = 0) => v.call("setTransform:", [k, 0, 0, k, dx, dy]);
@@ -52,7 +52,7 @@ function loadSelection() {
     const value = appStore.call("stringForKey:", "favorites");
     if (!value) return;
     const data = JSON.parse(value);
-    if (data && Array.isArray(data.ids) && data.ids.length && data.ids.length <= 5 &&
+    if (data && Array.isArray(data.ids) && data.ids.length && data.ids.length <= Corner.maxFavorites &&
         data.ids.every(isAppId) && typeof data.manual === "string") savedSelection = data;
   } catch (_) { log("CornerFloat: could not read favorites"); }
 }
@@ -97,7 +97,7 @@ function readFavorites(text) {
       const match = apps.find(a => a.title.toLowerCase() === name.toLowerCase());
       if (match) found.add(match.bundle);
     }
-    if (found.size === 5) break;
+    if (found.size === Corner.maxFavorites) break;
   }
   return [...found];
 }

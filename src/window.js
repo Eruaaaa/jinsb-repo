@@ -33,14 +33,14 @@ function label(parent, frame, size, value, ink = "labelColor") {
 
 function makeFan(f) {
   // Reuse the same views across foreground changes and picker saves.
-  const R = f.radius + 110, d = 2 * R, size = f.size;
+  const R = 360, d = 2 * R, size = f.size;
   const plate = add(ui.window, [f.x - R, f.y - R, d, d]);
   plate.setUserInteractionEnabled_(false);
   plate.setBackgroundColor_(color("clearColor"));
   alpha(plate, 0);
   transform(plate, 0.55);
   const images = [];
-  const icons = Array.from({ length: 10 }, () => {
+  const icons = Array.from({ length: Corner.maxFavorites + 5 }, () => {
     const tile = add(plate, [0, 0, size, size]);
     const layer = tile.layer();
     layer.call("setShadowOpacity:", 0.28);
@@ -61,12 +61,18 @@ function makeFan(f) {
 
 // As the trigger moves the fan can rotate, so update individual centres too.
 function placeFan(fan, f, items) {
-  const R = fan.R;
+  const R = fan.R, resizeTiles = fan.f.size !== f.size;
   const local = ([x, y]) => [R + x - f.x, R + y - f.y];
   fan.f = f;
   fan.plate.call("setCenter:", [f.x, f.y]);
   fan.icons.forEach((tile, i) => {
     const item = items[i], prior = fan.items[i];
+    if (resizeTiles) {
+      const square = [0, 0, f.size, f.size];
+      pointFrame(tile, square);
+      pointFrame(fan.images[i], square);
+      fan.images[i].layer().call("setCornerRadius:", f.size * 0.235);
+    }
     if (!!item !== !!prior) tile.setHidden_(!item);
     if (!item) return;
     if (item !== prior) fan.images[i].setImage_(appImage(item));
@@ -166,6 +172,62 @@ function layoutResizeTargets() {
   });
 }
 
+// MaterialKit observes the luminance below the pill in the compositor.
+// No screen capture or JavaScript sampling is needed during a gesture.
+function makeGrip(parent, frame) {
+  let grip = null;
+  try {
+    const kind = cls("MTLumaDodgePillView");
+    if (kind) {
+      const object = kind.alloc();
+      if (has(object, "initWithFrame:settings:")) {
+        const config = cls("MTLumaDodgePillSettings");
+        const settings = has(config, "sharedInstance") && config.sharedInstance();
+        if (settings) grip = object.call("initWithFrame:settings:", frame, settings);
+      } else if (has(object, "initWithFrame:")) {
+        grip = object.call("initWithFrame:", frame);
+      }
+    }
+  } catch (e) {
+    log("CornerFloat adaptive pill unavailable", String(e));
+  }
+  if (grip) parent.addSubview_(grip);
+  else {
+    grip = add(parent, frame);
+    grip.setBackgroundColor_(color("labelColor"));
+    rounded(grip, frame[3] / 2);
+  }
+  grip.setUserInteractionEnabled_(false);
+  return grip;
+}
+
+// A separate transparent target starts at the card's lower edge. Keep the
+// visual bar 5 points thick even when resizing, without covering app content.
+function layoutGrip() {
+  const { hit, bar } = Corner.grip(liveBox);
+  const local = [bar[0]-hit[0], bar[1]-hit[1], bar[2], bar[3]];
+  if (!ui.pillTarget) {
+    const target = ui.pillTarget = add(ui.window, hit);
+    alpha(target, 0);
+    target.setBackgroundColor_(color("clearColor"));
+    target.setAccessibilityLabel_("小窗控制，上滑关闭，下滑全屏");
+    gesture(target, pan, "pill");
+    ui.grip = makeGrip(target, local);
+  } else {
+    transform(ui.pillTarget, 1);
+    pointFrame(ui.pillTarget, hit);
+    pointFrame(ui.grip, local);
+  }
+  ui.gripOrigin = bar;
+}
+
+function followGrip(factor = 1, drop = 0) {
+  const base = ui.gripOrigin;
+  const { bar } = Corner.grip(liveBox);
+  const y = bar[1] - base[1] + drop + liveBox.height * (factor-1) / 2;
+  ui.pillTarget.call("setTransform:", [bar[2] * factor / base[2], 0, 0, 1, 0, y]);
+}
+
 function makeCard() {
   box = liveBox = Corner.card(W, H);
   const { x, y, width, height, body } = box;
@@ -246,9 +308,10 @@ function build() {
   alpha(ui.backdrop, 0);
   gesture(ui.backdrop, tap, "outside");
   makeCard();
+  layoutGrip();
   frontApp = initialFrontApp();
   loadSelection();
   installFans();
   syncVisibility();
-  log("CornerFloat 0.6.0 ready", W, H);
+  log("CornerFloat 0.7.0 ready", W, H);
 }

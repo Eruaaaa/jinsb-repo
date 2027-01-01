@@ -148,7 +148,7 @@ function takeKeyboard() {
   hosted.keyboard = lockKeyboard(hosted.scene);
   fitKeyboard();
   const id = openId;
-  after(1, () => { if (id === openId && open && hosted && !resizing) fitKeyboard(); });
+  after(1, () => { if (id === openId && open && hosted && !resizing && !pill) fitKeyboard(); });
 }
 function say(text) { ui.message.setText_(text); ui.message.setHidden_(false); ui.symbol.setHidden_(false); ui.spinner.stopAnimating(); }
 // An app that is not running has no scene, or an old one without a process: start it and look for up to 6 seconds.

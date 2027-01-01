@@ -34,8 +34,8 @@ const Corner = (() => {
     const bottom = compact ? 6 : Math.max(minimum, setting(settings.bottom, 12, 0, Math.min(800, height - zh - 56)));
     const top = height - bottom - zh;
     const zone = [left ? 0 : width - zw, top, zw, zh];
-    const radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
-    const size = Math.min(44, Math.floor(radius * 0.241));
+    let radius = clamp(Math.min(width * 0.43, height * 0.29), 138, 180);
+    let size = Math.min(44, Math.floor(radius * 0.241));
 
     // The fan turns toward the middle as the handle rises. Keep the active
     // icon and its shadow clear of both the status area and the Home indicator.
@@ -43,20 +43,41 @@ const Corner = (() => {
     const reach = radius * Math.sin(14 * rad);
     const inset = Math.min(Math.floor(zw / 4), Math.floor(reach - 0.08 * (radius + zh) - 1));
     const x = left ? zw - inset : width - zw + inset;
+    const gapRatio = count > 5 ? 1.55 : 1.5;
+    const minGap = 47;
+    let span = 76, edgeAngle = 8;
+    if (count > 5) {
+      // Widen the arc and shift its centre away from the nearest screen end.
+      // The first icon stays within 74 degrees of a horizontal pull.
+      span = 75 + 5 * (count - 5) + Math.max(0, (380 - width) / 5);
+      const innerStep = span / (count - 1);
+      edgeAngle = 74 - span;
+      // Leave a full icon diagonal between centres. Fit a possible outer
+      // ring even when there are no recent apps, so favourites never shift.
+      const ratio = 2 * Math.sin(innerStep * rad / 2) / Math.SQRT2;
+      const room = Math.min(width - zw + inset, height / 2 - 56) - 2;
+      radius = Math.floor(Math.min(radius * (1 + (count - 5) / 15),
+        room / (1 + (gapRatio + 0.6) * ratio), (room - minGap) / (1 + 0.6 * ratio)));
+      size = Math.floor(radius * ratio);
+    }
     const margin = size * 0.6 + 1, anchor = top + zh / 2;
-    const y = clamp(anchor, 56 + margin - radius * Math.sin(8 * rad),
-                            height - 34 - margin + radius * Math.sin(8 * rad));
+    const offset = margin - radius * Math.sin(edgeAngle * rad);
+    const y = clamp(anchor, 56 + offset, height - 34 - offset);
     const vertical = anchor >= height / 2 ? 1 : -1;
     const room = vertical > 0 ? height - 34 - y : y - 56;
     // Keep favourites in the same places regardless of which recent apps
     // are available. Each ring has its own limit near the top and bottom.
-    const outerRadius = outerCount ? Math.min(radius + Math.round(size * 1.5), width - (zw - inset) - margin) : radius;
+    const gap = Math.max(minGap, Math.round(size * gapRatio));
+    const outerRadius = outerCount ? Math.min(radius + gap, width - (zw - inset) - margin) : radius;
     const points = [];
     let reverse = 0.30;
-    function ring(r, n) {
+    function ring(r, n, arc, centre = 0) {
       const limit = Math.asin(clamp((margin - room) / r, -1, 1)) / rad;
-      const low = Math.max(limit, -9.5 * (n - 1));
-      const step = n > 1 ? Math.min(19, (76 - low) / (n - 1)) : 0;
+      // Divide the available arc evenly, including both endpoints.
+      const start = Math.max(limit, centre - arc / 2);
+      const end = Math.min(76, start + arc);
+      const low = n === 1 ? (start + end) / 2 : start;
+      const step = n === 1 ? 0 : (end - start) / (n - 1);
       for (let i = 0; i < n; i++) {
         const angle = (low + (n - 1 - i) * step) * rad;
         points.push([x + sign * r * Math.cos(angle), y - vertical * r * Math.sin(angle)]);
@@ -68,11 +89,20 @@ const Corner = (() => {
       reverse = Math.max(reverse, rise / (Math.abs(last[0] - x) - inset) + 0.02);
       return { low, step };
     }
-    const { low, step } = ring(radius, count);
-    if (outerCount) ring(outerRadius, outerCount);
+    const { low, step } = ring(radius, count, span);
+    if (outerCount) {
+      // Keep a straight pull within reach of recent apps when the centre
+      // was raised or lowered to make space for a longer favourites arc.
+      const centre = count > 5 ? Math.asin(clamp((y - anchor) * vertical / outerRadius, -1, 1)) / rad : 0;
+      const pitch = count > 5 ? Math.min(19, 2 * Math.asin(33 / outerRadius) / rad) : 19;
+      ring(outerRadius, outerCount, pitch * (outerCount - 1), centre);
+    }
     const tilt = (low + (count - 1) * step / 2) * rad;
-    const label = [x + sign * radius * 0.39, clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
-    return { sign, vertical, x, y, radius, outerRadius, points, size, zone, label, low, step, reverse, corner, bottom };
+    const label = [x + sign * radius * (count < 5 ? 0.36 : 0.39),
+      clamp(y - vertical * radius * 0.44 * Math.sin(tilt), 74, height - 54)];
+    // A very low start can run just below the last icon's safe-area margin.
+    const hitRadius = Math.max(46, anchor - (height - 34 - margin) + 1);
+    return { sign, vertical, x, y, radius, outerRadius, count, points, size, zone, label, low, step, reverse, corner, bottom, hitRadius };
   }
 
   // Position within the right trigger. The mark never receives touches.
@@ -113,11 +143,16 @@ const Corner = (() => {
     if (inside(f, x, y)) return -1;
     const u = (x - f.x) * f.sign, v = (f.y - y) * f.vertical, d = Math.hypot(u, v);
     if (u < 0 || d < f.radius - 43 || d > f.outerRadius + 51) return -1;
+    // A horizontal pull can cross a large angular gap between two favourites.
+    // Only assist near the middle of the trigger and right on the inner arc.
+    const straight = f.count < 5 && Math.abs(d - f.radius) <= 18 &&
+      Math.abs(y - f.zone[1] - f.zone[3] / 2) <= 12;
     let result = -1, best = 1e6;
-    for (let i = 0; i < f.points.length; i++) {
+    const count = straight ? f.count : f.points.length;
+    for (let i = 0; i < count; i++) {
       const p = f.points[i], distance = Math.hypot(p[0] - x, p[1] - y);
       const score = distance - (i === previous ? 5 : 0);
-      if (score < best && distance < 46) { result = i; best = score; }
+      if (score < best && (straight || distance < f.hitRadius)) { result = i; best = score; }
     }
     return result;
   }
@@ -148,5 +183,35 @@ const Corner = (() => {
   // above their bottom safe area stay within reach.
   const resizeHeight = frame => Math.min(30, 42 * frame.scale);
 
-  return { apps, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight };
+  // Both frames are in screen coordinates. All touchable space is below
+  // the card, leaving its two corners and the app content unobstructed.
+  function grip(frame) {
+    const center = frame.x + frame.width / 2, bottom = frame.y + frame.height;
+    const width = Math.round(clamp(frame.width * 0.34, 74, 112));
+    const touch = Math.min(frame.width, width + 56);
+    const height = Math.min(42, Math.max(30, frame.y - 18));
+    return { hit: [center-touch/2, bottom, touch, height],
+      bar: [center-width/2, bottom+12, width, 5] };
+  }
+
+  function pillAction(dx, dy, velocityY = 0, frame = null) {
+    const distance = Math.abs(dy);
+    if (distance < 14 || distance < Math.abs(dx) * 1.2) return "cancel";
+    // At maximum size there may be fewer than 44 points below the bar.
+    const threshold = dy > 0 && frame ? clamp(Math.floor(frame.y - 36), 16, 44) : 44;
+    if (distance < threshold && !(Math.sign(dy) * velocityY >= 550)) return "cancel";
+    return dy < 0 ? "close" : "full";
+  }
+
+  function pillFeedback(dy) {
+    if (dy < 0) {
+      const distance = -dy;
+      return { scale: 1 - 0.88 * distance / (distance + 245), offsetY: 0 };
+    }
+    const amount = Math.min(dy, 150);
+    return { scale: 1 + 0.2 * amount / (amount + 74), offsetY: amount * 0.32 };
+  }
+
+  return { apps, maxFavorites: 10, fan, indicator, pull, opacity, inside, intent, hit, card, resize, resizeHeight,
+    grip, pillAction, pillFeedback };
 })();
